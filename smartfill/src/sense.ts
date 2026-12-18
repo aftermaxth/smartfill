@@ -1,0 +1,656 @@
+import { norm, PROTECTED_RE, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
+
+export const MATH_WRAPPER_SEL =
+  'math-field, .mq-editable-field, .mathquill-editable, [data-math-editor], [data-math-field], [class*="math-input"], [class*="equation-editor"], [class*="mathquill"]';
+
+const CONTROL_SEL =
+  `${MATH_WRAPPER_SEL}, input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"], [role="radiogroup"], [role="radio"], [role="checkbox"], [role="switch"], [role="spinbutton"]`;
+/** Things that count as "a separate question" when deciding how far nearby text belongs to a field. */
+const QUESTION_CONTROL_SEL =
+  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select, [contenteditable="true"], [role="combobox"], [role="radiogroup"], [role="switch"], [role="spinbutton"], [role="textbox"]';
+const DIALOG_SEL = '[role="dialog"], dialog[open], [aria-modal="true"]';
+const BUTTON_SEL = 'button, [role="button"], input[type="submit"]';
+const ANY_INTEREST_SEL = `${CONTROL_SEL}, ${DIALOG_SEL}, ${BUTTON_SEL}`;
+
+/** contains() that also crosses shadow-root boundaries (host -> shadow tree). */
+function composedContains(ancestor: Element, node: Element): boolean {
+  let cur: Node | null = node;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentNode ?? (cur instanceof ShadowRoot ? cur.host : null);
+  }
+  return false;
+}
+
+const AFFIX_CONTROL_SEL = 'input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radiogroup"]';
+const PROXY_CONTROL_SEL = 'input:not([type="hidden"]), textarea, select';
+
+// Per-scan cache: neighbouring fields ask about the same ancestors many times.
+let controlCounts: Map<string, WeakMap<Element, number>> | null = null;
+function countControls(el: Element, sel: string): number {
+  if (!controlCounts) return el.querySelectorAll(sel).length;
+  let m = controlCounts.get(sel);
+  if (!m) controlCounts.set(sel, (m = new WeakMap()));
+  let n = m.get(el);
+  if (n === undefined) m.set(el, (n = el.querySelectorAll(sel).length));
+  return n;
+}
+
+function rescueHiddenProxyWrapper(el: Element): Element | null {
+  let cur: Element | null = el.parentElement;
+  for (let i = 0; i < 4 && cur && !cur.matches('form, body, html, section, article, main'); i++) {
+    const controls = countControls(cur, PROXY_CONTROL_SEL);
+    if (controls > 1) break;
+    if (isBoxVisible(cur)) {
+      const r = cur.getBoundingClientRect();
+      if (r.width >= 20 && r.width <= 700 && r.height >= 14 && r.height <= 220) {
+        return cur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+export interface SensedField {
+  ir: FieldIR;
+  el: Element;       // primary driver target (wrapper for math/radiogroup)
+  anchor: Element;   // visible box for geometry & highlight
+  groupEls?: Element[];
+}
+
+export interface SenseResult {
+  snapshot: ScanSnapshot;
+  fields: SensedField[];
+}
+
+export function walkElements(
+  root: Document | ShadowRoot | Element,
+  visit: (el: Element) => void
+): void {
+  const stack: Element[] = [];
+  if (root instanceof Document) {
+    if (root.documentElement) stack.push(root.documentElement);
+  } else if (root instanceof ShadowRoot) {
+    for (let i = root.children.length - 1; i >= 0; i--) {
+      const c = root.children[i];
+      if (c) stack.push(c);
+    }
+  } else {
+    stack.push(root);
+  }
+  while (stack.length) {
+    const el = stack.pop()!;
+    visit(el);
+    if (el.shadowRoot) {
+      for (let i = el.shadowRoot.children.length - 1; i >= 0; i--) {
+        const c = el.shadowRoot.children[i];
+        if (c) stack.push(c);
+      }
+    }
+    for (let i = el.children.length - 1; i >= 0; i--) {
+      const c = el.children[i];
+      if (c) stack.push(c);
+    }
+  }
+}
+
+export function queryAllDeep(sel: string, root: Document | ShadowRoot | Element = document): Element[] {
+  const out: Element[] = [];
+  walkElements(root, (el) => {
+    if (el.matches(sel)) out.push(el);
+  });
+  return out;
+}
+
+export function isBoxVisible(el: Element): boolean {
+  if (el.closest('[hidden], [inert]')) return false;
+  if (el instanceof HTMLElement && typeof el.checkVisibility === 'function') {
+    if (!el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return false;
+  } else {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1;
+}
+
+/**
+ * Label text for a field, split into what a person would read (label, aria, placeholder,
+ * legend) and machine names (name/id). `skipOwnLabel` drops the option's own <label>,
+ * which is what radio buttons have; their question lives in the legend or group.
+ */
+function labelParts(el: Element, skipOwnLabel = false): { human: string[]; machine: string[] } {
+  const bits: string[] = [];
+  const root = el.getRootNode() as Document | ShadowRoot;
+  if (!skipOwnLabel && el.id && 'querySelector' in root) {
+    const lbl = root.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    if (lbl) bits.push((lbl as HTMLElement).innerText || lbl.textContent || '');
+  }
+  const wrap = skipOwnLabel ? null : el.closest('label');
+  if (wrap) bits.push(wrap.innerText || wrap.textContent || '');
+  const lb = el.getAttribute('aria-labelledby');
+  if (lb && 'getElementById' in root) {
+    for (const id of lb.split(/\s+/)) {
+      const n = root.getElementById(id);
+      if (n) bits.push((n as HTMLElement).innerText || n.textContent || '');
+    }
+  }
+  if (!skipOwnLabel) bits.push(el.getAttribute('aria-label') ?? '', (el as HTMLInputElement).placeholder ?? '');
+  const fs = el.closest('fieldset');
+  const legend = fs?.querySelector('legend');
+  if (legend) bits.push(legend.innerText || legend.textContent || '');
+  const grp = el.closest('[role="group"], [role="radiogroup"]');
+  if (grp) {
+    bits.push(grp.getAttribute('aria-label') ?? '');
+    const glb = grp.getAttribute('aria-labelledby');
+    if (glb && grp !== el && 'getElementById' in root) {
+      for (const id of glb.split(/\s+/)) {
+        const n = root.getElementById(id);
+        if (n) bits.push((n as HTMLElement).innerText || n.textContent || '');
+      }
+    }
+  }
+  const human: string[] = [];
+  for (const b of bits.map((x) => norm(x))) if (b && !human.includes(b)) human.push(b);
+  const machine = [el.getAttribute('name') ?? '', el.id ?? ''].map((x) => norm(x)).filter((x) => x && !human.includes(x));
+  return { human, machine };
+}
+
+function explicitLabel(el: Element): string {
+  const { human, machine } = labelParts(el);
+  return [...human, ...machine].join(' | ');
+}
+
+const SKIP_TEXT_SEL = 'script, style, option, button, [role="button"], select, textarea, input';
+
+/**
+ * Visible-ish text of `el`, skipping controls/buttons, the `exclude` subtree, and labels
+ * that belong to other controls. Rejects whole element subtrees instead of calling
+ * closest() per text node, and stops early once `maxLen` characters are collected
+ * (callers only ever use a bounded prefix or a "> N chars" check).
+ */
+function cleanNodeText(el: Element, exclude?: Element, maxLen = Infinity): string {
+  if (el.closest(SKIP_TEXT_SEL)) return '';
+  const parts: string[] = [];
+  let len = 0;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      const e = node as Element;
+      if (exclude && e === exclude) return NodeFilter.FILTER_REJECT;
+      if (e.matches(SKIP_TEXT_SEL)) return NodeFilter.FILTER_REJECT;
+      // Skip other controls' labels, but keep the field's own <label for=...>.
+      if (
+        exclude &&
+        e.tagName === 'LABEL' &&
+        !e.contains(exclude) &&
+        !((e as HTMLLabelElement).htmlFor && (e as HTMLLabelElement).htmlFor === exclude.id)
+      ) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+  let n: Node | null;
+  while ((n = w.nextNode())) {
+    const t = norm(n.textContent);
+    if (!t) continue;
+    parts.push(t);
+    len += t.length + 1;
+    if (len > maxLen) break;
+  }
+  return norm(parts.join(' '));
+}
+
+function spatialAffixes(anchor: Element, fieldRect: DOMRect): { prefix: string; suffix: string } {
+  const ownLabel = anchor.closest('label');
+  let row: Element | null = ownLabel ?? anchor.parentElement;
+  if (!ownLabel) {
+    for (let i = 0; i < 3 && row?.parentElement; i++) {
+      const parent = row.parentElement;
+      const txtLen = norm(row.textContent).length;
+      const parentControls = countControls(parent, AFFIX_CONTROL_SEL);
+      if (txtLen > 0 && txtLen <= 160 && parentControls <= 1 && !row.matches('form, section, article, main, body')) {
+        if (row.matches('p, li, td, tr, .row, [class*="equation"], [class*="input"]')) break;
+        row = parent;
+      } else {
+        break;
+      }
+    }
+  }
+  if (!row) return { prefix: '', suffix: '' };
+
+  const left: { x: number; t: string }[] = [];
+  const right: { x: number; t: string }[] = [];
+  const range = document.createRange();
+  const fieldCy = (fieldRect.top + fieldRect.bottom) / 2;
+  const band = Math.max(24, fieldRect.height);
+
+  const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = w.nextNode())) {
+    const p = node.parentElement;
+    if (!p || anchor.contains(p)) continue;
+    const lbl = p.closest('label');
+    if (lbl && lbl !== ownLabel && !lbl.contains(anchor)) continue;
+    if (p.closest('button, [role="button"], select, script, style, [aria-hidden="true"]')) continue;
+    const t = norm(node.textContent);
+    if (!t) continue;
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    const cy = (r.top + r.bottom) / 2;
+    if (Math.abs(cy - fieldCy) > band) continue;
+    if (r.right <= fieldRect.left + 6 && fieldRect.left - r.right <= 140) {
+      left.push({ x: r.left, t });
+    } else if (r.left >= fieldRect.right - 6 && r.left - fieldRect.right <= 100) {
+      right.push({ x: r.left, t });
+    }
+  }
+  left.sort((a, b) => a.x - b.x);
+  right.sort((a, b) => a.x - b.x);
+  return {
+    prefix: norm(left.map((x) => x.t).join(' ')).slice(-48),
+    suffix: norm(right.map((x) => x.t).join(' ')).slice(0, 32),
+  };
+}
+
+/**
+ * Text around a field that describes it. Climbs ancestors but stops before one that also
+ * holds a different question, so a section full of questions never lends its words to
+ * every field in it ("years" from one question matching the "Skills" box). Only when the
+ * field has no text of its own does a shared card (multi-part problem) supply the prompt.
+ */
+function promptContext(anchor: Element, groupEls?: Element[], hasOwnLabel = false): string {
+  let cur: Element | null = anchor.parentElement;
+  let best = '';
+  let overflowed = false;
+  const own = new Set<Element>(groupEls ?? []);
+  own.add(anchor);
+  anchor.querySelectorAll(QUESTION_CONTROL_SEL).forEach((c) => own.add(c));
+  const ownInside = (c: Element) => {
+    for (const o of own) if (o === c || o.contains(c)) return true;
+    return false;
+  };
+  for (let i = 0; i < 6 && cur && !cur.matches('body, html'); i++) {
+    const isCard = cur.matches('[role="dialog"], section, article, [data-question], [data-part]');
+    if (!isCard && cur.matches('form')) break;
+    // Stop before an ancestor that also holds other questions. A field with no text of its
+    // own may still borrow a shared card's text (multi-part problems), unless it has a label.
+    if ((best || hasOwnLabel || !isCard) && countControls(cur, QUESTION_CONTROL_SEL) > own.size) {
+      // Cheap count says there may be other questions here; confirm precisely.
+      const others = [...cur.querySelectorAll(QUESTION_CONTROL_SEL)].some((c) => !ownInside(c));
+      if (others && (best || hasOwnLabel)) break;
+    }
+    // Ancestors only ever hold more text, so once a level passes 500 chars no higher
+    // non-card level can become `best`; only a card ancestor still matters.
+    if (overflowed && !isCard) {
+      cur = cur.parentElement;
+      continue;
+    }
+    // Only a 360-char prefix or a "<= 500 chars" check is ever used, so cap the walk.
+    const txt = cleanNodeText(cur, anchor, 501);
+    if (txt.length > 500) overflowed = true;
+    if (txt.length >= 10 && txt.length <= 500) best = txt;
+    if (isCard) {
+      if (txt.length >= 8) return txt.slice(0, 360);
+      break;
+    }
+    cur = cur.parentElement;
+  }
+  return best.slice(0, 360);
+}
+
+function detectKind(el: Element): FieldKind {
+  if (el.matches(MATH_WRAPPER_SEL)) return 'math';
+  if (el instanceof HTMLInputElement && el.type === 'file') return 'file';
+  if (el.getAttribute('role') === 'spinbutton') return 'spin';
+  if (el.getAttribute('role') === 'switch') return 'choice';
+  if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox') {
+    return 'combo';
+  }
+  if (el.tagName === 'SELECT') return 'select';
+  if (
+    el instanceof HTMLInputElement &&
+    (el.type === 'radio' || el.type === 'checkbox')
+  ) {
+    return 'choice';
+  }
+  if (el.matches('[role="radiogroup"], [role="radio"], [role="checkbox"]')) return 'choice';
+  if (el instanceof HTMLInputElement && el.type === 'date') return 'date';
+  if ((el as HTMLElement).isContentEditable || el.getAttribute('role') === 'textbox') return 'editable';
+  return 'input';
+}
+
+function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): string {
+  if (kind === 'math') {
+    const disp = el.querySelector('.mq-root-block, [data-math-display]');
+    if (disp) return norm(disp.textContent);
+    const proxy = el.querySelector('textarea, input, [contenteditable]');
+    if (proxy) return norm((proxy as HTMLInputElement).value ?? proxy.textContent);
+    return norm((el as HTMLInputElement).value ?? el.textContent);
+  }
+  if (kind === 'choice') {
+    const members = groupEls ?? [el];
+    if (members.length > 1 || el.getAttribute('role') === 'radiogroup' || (el as HTMLInputElement).type === 'radio') {
+      const checked = members.find(
+        (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
+      );
+      if (!checked) return '';
+      return norm(checked.closest('label')?.textContent || (checked as HTMLInputElement).value || checked.textContent);
+    }
+    const isChecked = (el as HTMLInputElement).checked || el.getAttribute('aria-checked') === 'true';
+    return isChecked ? 'true' : '';
+  }
+  if (kind === 'file') return (el as HTMLInputElement).files?.length ? 'attached' : '';
+  if (kind === 'spin') {
+    const v = norm((el as HTMLInputElement).value ?? el.getAttribute('aria-valuenow'));
+    const min = el.getAttribute('aria-valuemin') ?? (el as HTMLInputElement).min ?? '';
+    return v === '' || v === norm(min) ? '' : v;
+  }
+  if (kind === 'combo') {
+    const inner = (el.matches('input') ? el : el.querySelector('input')) as HTMLInputElement | null;
+    if (inner) return norm(inner.value) || comboDisplayValue(el);
+    const txt = norm(el.textContent);
+    const ph = norm(el.getAttribute('placeholder') || el.getAttribute('data-placeholder'));
+    if (!txt || txt === ph || /^(choose|select|pick|--+|none)\b/i.test(txt)) return '';
+    return txt;
+  }
+  if (kind === 'select') {
+    const sel = el as HTMLSelectElement;
+    const opt = sel.selectedOptions[0];
+    const txt = norm(opt?.textContent);
+    // An empty-valued first option ("Month", "Select...", "--") is a placeholder.
+    if (!opt || opt.disabled || (opt.getAttribute('value') === '' && sel.selectedIndex === 0) || (!opt.getAttribute('value') && sel.selectedIndex === 0 && /^(choose|select|pick|--+|none)\b/i.test(txt))) {
+      return '';
+    }
+    return txt || sel.value || '';
+  }
+  if (kind === 'editable') return norm(el.textContent);
+  // A slider always has some value; only count it as answered once it moved off its default.
+  if (el instanceof HTMLInputElement && el.type === 'range' && el.value === (el.getAttribute('value') ?? el.min)) return '';
+  if ('value' in el) return String((el as HTMLInputElement).value ?? '');
+  return norm(el.textContent);
+}
+
+/**
+ * What a custom dropdown shows as its chosen value when its text box is empty
+ * (react-select and friends clear the input and render the choice in a sibling).
+ */
+export function comboDisplayValue(el: Element): string {
+  const SHOWN =
+    '[class*="single-value"], [class*="singleValue"], [class*="selected-value"], [class*="selectedValue"], [class*="value-label"]';
+  // Look a few levels up for the widget's "chosen value" element.
+  let host: Element | null = el.parentElement;
+  for (let i = 0; i < 4 && host && !host.matches('form, body'); i++, host = host.parentElement) {
+    const shown = host.querySelector(SHOWN) as HTMLElement | null;
+    if (!shown) continue;
+    const t = shown.hidden ? '' : norm(shown.textContent);
+    return /^(choose|select|pick|--+|none)\b/i.test(t) ? '' : t;
+  }
+  return '';
+}
+
+export function sensePage(scopeRoot?: Element): SenseResult {
+  controlCounts = new Map();
+  try {
+    return sensePageInner(scopeRoot);
+  } finally {
+    controlCounts = null;
+  }
+}
+
+function sensePageInner(scopeRoot?: Element): SenseResult {
+  // Single pass over document (+ open shadow roots) to find active modal, controls, and CTAs
+  let modal: Element | null = null;
+  let modalZ = -Infinity;
+  const allDialogs: Element[] = [];
+  let rawNodes: Element[] = [];
+  let rawButtons: Element[] = [];
+  // One walk collects dialogs, controls and buttons. Most elements match none of them,
+  // so test the union selector once and only classify the hits.
+  walkElements(scopeRoot ?? document, (el) => {
+    if (!el.matches(ANY_INTEREST_SEL)) return;
+    if (!scopeRoot && el.matches(DIALOG_SEL)) allDialogs.push(el);
+    if (el.matches(CONTROL_SEL)) rawNodes.push(el);
+    if (el.matches(BUTTON_SEL)) rawButtons.push(el);
+  });
+  for (const d of allDialogs) {
+    if (!isBoxVisible(d)) continue;
+    const z = Number.parseInt(getComputedStyle(d).zIndex, 10);
+    const rank = Number.isFinite(z) ? z : 0;
+    if (rank >= modalZ) {
+      modalZ = rank;
+      modal = d;
+    }
+  }
+  if (modal) {
+    const m = modal;
+    rawNodes = rawNodes.filter((el) => composedContains(m, el));
+    rawButtons = rawButtons.filter((el) => composedContains(m, el));
+  }
+
+  const claimed = new WeakSet<Element>();
+  // Radio groups are scoped per tree (document or shadow root) and per form, as in HTML.
+  const seenRadioGroups = new Map<Node, Set<string>>();
+
+  // Pass 1: collect logical targets & compute layout rects in a single read batch
+  const pending: {
+    el: Element;
+    anchor: Element;
+    kind: FieldKind;
+    rect: DOMRect;
+    groupEls?: Element[];
+    options?: string[];
+  }[] = [];
+
+  for (const el of rawNodes) {
+    if (claimed.has(el)) continue;
+    if (el.getAttribute('contenteditable') === 'false') continue;
+
+    if (el instanceof HTMLInputElement) {
+      if (['hidden', 'submit', 'button', 'reset', 'image'].includes(el.type)) continue;
+      // Steppers often use a read-only box driven by +/- buttons; those are still answerable.
+      if (el.disabled || (el.readOnly && el.getAttribute('role') !== 'spinbutton')) continue;
+    }
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+      if (el.disabled || (el as HTMLTextAreaElement).readOnly) continue;
+    }
+    if (el.getAttribute('aria-disabled') === 'true') continue;
+
+    const kind = detectKind(el);
+
+    if (kind === 'math') {
+      if (!isBoxVisible(el)) continue;
+      el.querySelectorAll('input, textarea, [contenteditable]').forEach((d) => claimed.add(d));
+      pending.push({ el, anchor: el, kind, rect: el.getBoundingClientRect() });
+      continue;
+    }
+
+    if (kind === 'editable' || kind === 'combo') {
+      if (!isBoxVisible(el)) continue;
+      if (kind === 'combo') el.querySelectorAll('input').forEach((d) => claimed.add(d));
+      else el.querySelectorAll('[contenteditable], input, textarea').forEach((d) => claimed.add(d));
+      pending.push({ el, anchor: el, kind, rect: el.getBoundingClientRect() });
+      continue;
+    }
+
+    if (el.matches('[role="radiogroup"]')) {
+      if (!isBoxVisible(el)) continue;
+      const radios = [...el.querySelectorAll('[role="radio"], input[type="radio"]')];
+      radios.forEach((r) => claimed.add(r));
+      const options = radios.map((r) => norm(r.textContent || r.getAttribute('aria-label') || (r as HTMLInputElement).value));
+      pending.push({ el, anchor: el, kind: 'choice', rect: el.getBoundingClientRect(), groupEls: radios, options });
+      continue;
+    }
+
+    if (el instanceof HTMLInputElement && el.type === 'radio') {
+      const rootNode = el.getRootNode() as Document | ShadowRoot;
+      const groupScope: Node = el.form ?? rootNode;
+      if (el.name) {
+        // Key by the actual scope node: every ShadowRoot's nodeName is "#document-fragment",
+        // so a string key merged same-named groups from different shadow roots.
+        let seen = seenRadioGroups.get(groupScope);
+        if (!seen) seenRadioGroups.set(groupScope, (seen = new Set()));
+        if (seen.has(el.name)) continue;
+        seen.add(el.name);
+      }
+      if (!isBoxVisible(el)) continue;
+      const groupEls = el.name
+        ? [...rootNode.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)].filter(
+            (r) => ((r as HTMLInputElement).form ?? rootNode) === groupScope
+          )
+        : [el];
+      groupEls.forEach((r) => claimed.add(r));
+      const options = groupEls.map((r) => norm(r.closest('label')?.textContent || (r as HTMLInputElement).value));
+      pending.push({ el, anchor: el, kind: 'choice', rect: el.getBoundingClientRect(), groupEls, options });
+      continue;
+    }
+
+    if (!isBoxVisible(el)) {
+      // Rescue visually hidden proxy <input>/<textarea> inside a visible custom/math wrapper (e.g. Pearson equation box)
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        const wrap = rescueHiddenProxyWrapper(el);
+        if (wrap && !claimed.has(wrap)) {
+          claimed.add(wrap);
+          claimed.add(el);
+          wrap.querySelectorAll('input, textarea, [contenteditable]').forEach((d) => claimed.add(d));
+          const hasMathHint =
+            wrap.matches(MATH_WRAPPER_SEL) ||
+            /math|mq-|equation|formula|katex/i.test(`${wrap.className} ${el.className}`) ||
+            Boolean(wrap.querySelector('button, [role="button"], svg'));
+          pending.push({
+            el: wrap,
+            anchor: wrap,
+            kind: hasMathHint ? 'math' : 'input',
+            rect: wrap.getBoundingClientRect(),
+          });
+        }
+      }
+      continue;
+    }
+
+    const options =
+      kind === 'select'
+        ? [...(el as HTMLSelectElement).options].map((o) => norm(o.text))
+        : undefined;
+    pending.push({ el, anchor: el, kind, rect: el.getBoundingClientRect(), options });
+  }
+
+  // Pass 2: build semantic FieldIR descriptors
+  const fields: SensedField[] = pending.map((item, idx) => {
+    const { el, anchor, kind, rect, groupEls, options } = item;
+    const { prefix, suffix } = spatialAffixes(anchor, rect);
+    // Radio groups: the question is the legend/group label, not the first option's label.
+    const isGroup = Boolean(groupEls && groupEls.length > 1 && el instanceof HTMLInputElement);
+    let parts = labelParts(el, isGroup);
+    if (!parts.human.length && anchor !== el) parts = labelParts(anchor, isGroup);
+    const prompt = promptContext(anchor, groupEls, parts.human.length > 0);
+    let human = parts.human;
+    if (!human.length) {
+      // No real label (floating labels, bare inputs): use the words drawn next to it,
+      // then the question text around it, before falling back to name/id.
+      const near = norm(`${prefix} ${suffix}`) || (prompt.length <= 120 ? prompt : '');
+      if (near) human = [near];
+    }
+    const label = [...human, ...parts.machine].join(' | ') || `${kind}_${idx + 1}`;
+    const typeAttr = (el as HTMLInputElement).type ?? '';
+    const autoAttr = el.getAttribute('autocomplete') ?? '';
+    const isProt =
+      typeAttr === 'password' ||
+      PROTECTED_RE.test(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt}`);
+    const required =
+      (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true';
+
+    // Page text is untrusted: bound what any one field can carry.
+    const irBase = {
+      id: `sf_${idx}`,
+      kind,
+      label: label.slice(0, 300),
+      prefix: prefix.slice(0, 200),
+      suffix: suffix.slice(0, 200),
+      prompt: prompt.slice(0, 500),
+      options: options?.slice(0, 300).map((o) => o.slice(0, 120)),
+      value: readInitialValue(el, kind, groupEls),
+      required,
+      protected: isProt,
+    };
+    const ir: FieldIR = { ...irBase, signature: signatureOf(irBase) };
+    return { ir, el, anchor, groupEls };
+  });
+
+  // Pass 3: collect visible CTA states (never clicked, observed for verification)
+  const ctas: CtaState[] = [];
+  for (const btn of rawButtons) {
+    if (!isBoxVisible(btn)) continue;
+    const text = norm((btn as HTMLInputElement).value || btn.textContent);
+    if (!text || !SUBMIT_CTA_RE.test(text)) continue;
+    const disabled =
+      (btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true';
+    ctas.push({ text, disabled });
+  }
+
+  const modalTitle = modal
+    ? norm(
+        modal.querySelector('h1,h2,h3,[role="heading"]')?.textContent ||
+          cleanNodeText(modal, undefined, 91).slice(0, 90)
+      )
+    : undefined;
+
+  return {
+    snapshot: {
+      url: location.href,
+      origin: location.origin,
+      hasModal: Boolean(modal),
+      modalTitle,
+      fields: fields.map((f) => f.ir),
+      ctas,
+    },
+    fields,
+  };
+}
+
+export interface DomDiagItem {
+  tag: string;
+  id: string;
+  cls: string;
+  role: string;
+  ce: string;
+  tabIdx: string;
+  rect: [number, number];
+  vis: boolean;
+  inShadow: boolean;
+  parent: string;
+}
+
+export function inspectDom(): { url: string; totalNodes: number; shadowHosts: number; candidates: DomDiagItem[] } {
+  let totalNodes = 0;
+  let shadowHosts = 0;
+  const candidates: DomDiagItem[] = [];
+  walkElements(document, (el) => {
+    totalNodes++;
+    if (el.shadowRoot) shadowHosts++;
+    const isCustom = el.tagName.includes('-');
+    const hasTab = el.hasAttribute('tabindex') && !el.matches('button, a, [role="button"], [role="link"]');
+    if (el.matches('input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"]') || isCustom || hasTab) {
+      if (candidates.length >= 35) return;
+      const r = el.getBoundingClientRect();
+      const p = el.parentElement;
+      candidates.push({
+        tag: el.tagName.toLowerCase(),
+        id: el.id || '',
+        cls: typeof el.className === 'string' ? el.className.slice(0, 60) : '',
+        role: el.getAttribute('role') || '',
+        ce: el.getAttribute('contenteditable') ?? '',
+        tabIdx: el.getAttribute('tabindex') ?? '',
+        rect: [Math.round(r.width), Math.round(r.height)],
+        vis: isBoxVisible(el),
+        inShadow: el.getRootNode() instanceof ShadowRoot,
+        parent: p ? `${p.tagName.toLowerCase()}.${typeof p.className === 'string' ? p.className.split(' ')[0] : ''}` : '',
+      });
+    }
+  });
+  return { url: location.href, totalNodes, shadowHosts, candidates };
+}

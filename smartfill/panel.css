@@ -1,0 +1,575 @@
+/* SmartFill: retro desktop UI (Win95 / classic Mac OS).
+   Everything is either RAISED (light top-left edge, dark bottom-right edge)
+   or SUNKEN (the reverse). Buttons press in when clicked, toggles stay pressed. */
+:root {
+  color-scheme: light;
+  --desktop: #008080;
+  --face: #c0c0c0;           /* window / button face */
+  --face-hi: #dfdfdf;        /* inner highlight */
+  --white: #ffffff;          /* outer highlight */
+  --shadow: #808080;         /* inner shadow */
+  --dark: #0a0a0a;           /* outer shadow */
+  --text: #000000;
+  --text-dim: #3a3a3a;       /* 7.6:1 on --face */
+  --field: #ffffff;
+  --title-a: #000080;
+  --title-b: #1084d0;
+  --ok: #006400;
+  --bad: #a00000;
+  --warn: #7a5200;
+  --info: #000080;
+  --font: Tahoma, "MS Sans Serif", "Segoe UI", Geneva, Verdana, sans-serif;
+  --mono: "Lucida Console", "Courier New", ui-monospace, monospace;
+
+  /* Bevel recipes */
+  --raised: inset -1px -1px var(--dark), inset 1px 1px var(--white),
+    inset -2px -2px var(--shadow), inset 2px 2px var(--face-hi);
+  --pressed: inset -1px -1px var(--white), inset 1px 1px var(--dark),
+    inset -2px -2px var(--face-hi), inset 2px 2px var(--shadow);
+  --sunken: inset -1px -1px var(--white), inset 1px 1px var(--shadow),
+    inset -2px -2px var(--face-hi), inset 2px 2px var(--dark);
+  --groove: inset -1px -1px var(--white), inset 1px 1px var(--shadow),
+    inset -2px -2px var(--shadow), inset 2px 2px var(--white);
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--desktop); }
+
+body {
+  margin: 0;
+  padding: 6px;
+  min-height: 100vh;
+  min-width: 320px;
+  font: 13px/1.4 var(--font);
+  color: var(--text);
+  background: var(--desktop);
+  /* faint dither, like an old desktop pattern */
+  background-image: radial-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+body.popup { width: 420px; min-height: 0; }
+body:has([aria-busy="true"]) { cursor: progress; }
+
+svg { shape-rendering: crispEdges; }
+svg path, svg rect { stroke-linecap: square; stroke-linejoin: miter; }
+
+/* ---------- Window ---------- */
+.window {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 12px);
+  padding: 3px;
+  background: var(--face);
+  box-shadow: var(--raised);
+}
+body.popup .window { min-height: 0; }
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 3px 2px 6px;
+  color: var(--white);
+  background: linear-gradient(90deg, var(--title-a), var(--title-b));
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.brand { display: flex; align-items: center; gap: 6px; font-weight: 700; letter-spacing: 0.3px; }
+.page-meta {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Buttons: raised, press in on click ---------- */
+.btn,
+.chip,
+.drawer summary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  font: 13px/1 var(--font);
+  color: var(--text);
+  background: var(--face);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--raised);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Pressed: bevel flips and the label drops 1px down-right, like real hardware. */
+.btn:active:not(:disabled),
+.chip:active,
+.chip[aria-pressed="true"],
+.drawer[open] > summary,
+.drawer summary:active {
+  box-shadow: var(--pressed);
+  padding-top: 2px;
+  padding-left: 14px;
+  padding-right: 10px;
+}
+.chip[aria-pressed="true"] {
+  /* a latched toggle: pressed + checkerboard face, as on classic toolbars */
+  background-color: var(--face-hi);
+  background-image: repeating-conic-gradient(var(--face) 0 25%, var(--white) 0 50%);
+  background-size: 2px 2px;
+  font-weight: 700;
+}
+
+/* Default button gets the heavy black outline (see "Cancel" in classic Mac/Win). */
+.btn.primary {
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--dark), var(--raised);
+  margin: 1px;
+}
+.btn.primary:active:not(:disabled) { box-shadow: 0 0 0 1px var(--dark), var(--pressed); }
+
+.btn.sm { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.btn.sm:active:not(:disabled) { padding-left: 12px; padding-right: 8px; }
+.btn.danger { color: var(--bad); font-weight: 700; }
+.btn.tb-btn { min-height: 20px; width: 24px; padding: 0; }
+.btn.tb-btn:active:not(:disabled) { padding: 2px 0 0 2px; }
+.btn.tb-btn svg { width: 14px; height: 14px; }
+
+/* Disabled: etched grey text (white drop shadow), still raised. */
+.btn:disabled {
+  color: var(--shadow);
+  text-shadow: 1px 1px 0 var(--white);
+  cursor: default;
+}
+.btn:disabled svg { filter: drop-shadow(1px 1px 0 var(--white)); }
+.btn[aria-busy="true"] { cursor: progress; }
+
+/* Focus: the classic dotted rectangle inside the control. */
+.btn:focus-visible,
+.chip:focus-visible,
+.drawer summary:focus-visible {
+  outline: 1px dotted var(--text);
+  outline-offset: -5px;
+}
+
+.grow { flex: 1; }
+
+/* ---------- Layout ---------- */
+.main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 6px;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  box-shadow: var(--groove);
+}
+.row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- Checkboxes: sunken white box with a pixel tick ---------- */
+.toggles { display: flex; flex-wrap: wrap; gap: 2px 16px; padding-top: 2px; }
+.check { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; cursor: pointer; }
+.check input {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  background: var(--field) center / 10px 10px no-repeat;
+  box-shadow: var(--sunken);
+  cursor: pointer;
+}
+.check input:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath d='M6 0h1v2H6zM5 1h1v2H5zM4 2h1v2H4zM3 3h1v2H3zM2 4h1v2H2zM1 3h1v2H1zM0 2h1v2H0z'/%3E%3C/svg%3E");
+}
+.check input:active { background-color: var(--face); }
+.check input:focus-visible + span { outline: 1px dotted var(--text); outline-offset: 1px; }
+
+/* ---------- Status pieces ---------- */
+.banner {
+  display: none;
+  padding: 6px 8px;
+  font-weight: 700;
+  color: var(--text);
+  background: #ffffe1; /* tooltip yellow */
+  box-shadow: 0 0 0 1px var(--dark);
+}
+
+.statusbar {
+  margin: 2px 0 0;
+  padding: 4px 8px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--text);
+  box-shadow: var(--sunken);
+}
+.statusbar[data-tone="ok"] { color: var(--ok); font-weight: 700; }
+.statusbar[data-tone="error"] { color: var(--bad); font-weight: 700; }
+.statusbar[data-tone="busy"] { color: var(--info); }
+.statusbar[data-tone="busy"]::before { content: "\231B  "; } /* hourglass */
+
+.summary { display: flex; flex-wrap: wrap; gap: 4px; }
+.summary:empty { display: none; }
+.chip { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.chip .n {
+  font-family: var(--mono);
+  font-weight: 700;
+  padding: 0 4px;
+  background: var(--field);
+  box-shadow: inset 1px 1px var(--shadow), inset -1px -1px var(--white);
+}
+
+.ctas { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--text-dim); }
+.ctas:empty { display: none; }
+.cta-pill { padding: 1px 6px; color: var(--text); box-shadow: var(--raised); background: var(--face); }
+.cta-pill.on::before { content: "\25CF "; color: var(--ok); }
+.cta-pill.off { color: var(--shadow); text-shadow: 1px 1px 0 var(--white); }
+
+/* ---------- Field list: a sunken list box of raised cards ---------- */
+.fields {
+  max-height: max(240px, calc(100vh - 360px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--shadow);
+  box-shadow: var(--sunken);
+}
+body.popup .fields { max-height: 300px; }
+.fields:empty { display: none; }
+
+.field-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px 8px;
+  background: var(--face);
+  box-shadow: var(--raised);
+}
+.field-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.field-label { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.field-label::before {
+  /* status LED, paired with the text badge so colour is never the only signal */
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: var(--shadow);
+  box-shadow: inset -1px -1px rgba(0, 0, 0, 0.45), inset 1px 1px rgba(255, 255, 255, 0.6);
+}
+.field-card.verified .field-label::before { background: #00c000; }
+.field-card.failed .field-label::before { background: #e00000; }
+.field-card.protected .field-label::before { background: #f0c000; }
+.field-card.preview .field-label::before,
+.field-card.planned .field-label::before { background: #1084d0; }
+
+.badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--face);
+  box-shadow: inset 1px 1px var(--shadow), inset -1px -1px var(--white);
+}
+.badge svg { width: 11px; height: 11px; }
+.badge.verified { color: var(--ok); }
+.badge.failed { color: var(--bad); }
+.badge.protected { color: var(--warn); }
+.badge.preview, .badge.planned { color: var(--info); }
+
+.field-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; color: var(--text-dim); }
+.field-meta .kind { font-family: var(--mono); font-size: 11px; color: var(--text); }
+.field-meta .cur { font-family: var(--mono); font-size: 11px; color: var(--text); overflow-wrap: anywhere; }
+.field-err { font-size: 12px; font-weight: 700; color: var(--bad); }
+.field-ctrl { display: flex; gap: 4px; margin-top: 2px; }
+
+/* ---------- Text inputs: sunken white wells ---------- */
+.field-ctrl input,
+.fld input,
+.fld select,
+.fld textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  padding: 4px 6px;
+  font: 12px var(--font);
+  color: var(--text);
+  background: var(--field);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--sunken);
+}
+.field-ctrl input { flex: 1; }
+.field-ctrl input::placeholder, .fld ::placeholder { color: #6b6b6b; }
+.field-ctrl input:focus-visible,
+.fld input:focus-visible,
+.fld select:focus-visible,
+.fld textarea:focus-visible {
+  outline: 1px dotted var(--text);
+  outline-offset: -4px;
+}
+.fld select {
+  appearance: none;
+  padding-right: 26px;
+  /* raised drop-down button with a black triangle */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h7v1H0zM1 1h5v1H1zM2 2h3v1H2zM3 3h1v1H3z'/%3E%3C/svg%3E") right 7px center / 8px 5px no-repeat,
+    linear-gradient(var(--face), var(--face)) right 2px center / 20px calc(100% - 4px) no-repeat,
+    var(--field);
+  cursor: pointer;
+}
+
+.empty {
+  padding: 18px 10px;
+  text-align: center;
+  color: var(--text);
+  background: var(--face);
+  box-shadow: var(--raised);
+}
+
+/* ---------- Drawers: each header is a big raised bar that latches down when open ---------- */
+.drawers { display: flex; flex-direction: column; gap: 4px; padding: 0 6px 6px; }
+.drawer summary {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 10px;
+  font-weight: 700;
+  list-style: none;
+}
+.drawer summary::-webkit-details-marker { display: none; }
+.drawer summary::before {
+  /* pixel triangle: right when closed, down when open */
+  content: "";
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 4px 0 4px 5px;
+  border-color: transparent transparent transparent var(--text);
+}
+.drawer[open] > summary::before { border-width: 5px 4px 0 4px; border-color: var(--text) transparent transparent transparent; }
+.hint { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--text-dim); }
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 8px;
+  box-shadow: var(--groove);
+}
+
+.fld { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.fld label { font-size: 12px; font-weight: 700; }
+.ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fld textarea { resize: vertical; }
+textarea.sm { height: 84px; line-height: 1.45; }
+textarea.code { height: 180px; font: 12px/1.45 var(--mono); }
+.help { margin: 0; font-size: 12px; color: var(--text-dim); }
+code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 0 3px;
+  background: var(--field);
+  box-shadow: inset 1px 1px var(--shadow), inset -1px -1px var(--white);
+}
+
+/* The activity log is a little DOS box. */
+.log {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 8px 10px;
+  font: 12px/1.45 var(--mono);
+  white-space: pre-wrap;
+  color: #c0c0c0;
+  background: #000;
+  box-shadow: var(--sunken);
+}
+
+/* ---------- Classic scrollbars ---------- */
+::-webkit-scrollbar { width: 16px; height: 16px; }
+::-webkit-scrollbar-track {
+  background-color: var(--face-hi);
+  background-image: repeating-conic-gradient(var(--face) 0 25%, var(--white) 0 50%);
+  background-size: 2px 2px;
+}
+::-webkit-scrollbar-thumb { background: var(--face); box-shadow: var(--raised); }
+::-webkit-scrollbar-thumb:active { box-shadow: var(--pressed); }
+::-webkit-scrollbar-button:single-button {
+  display: block;
+  height: 16px;
+  background: var(--face) center / 7px 4px no-repeat;
+  box-shadow: var(--raised);
+}
+::-webkit-scrollbar-button:single-button:vertical:decrement {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0z'/%3E%3C/svg%3E");
+}
+::-webkit-scrollbar-button:single-button:vertical:increment {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h7v1H0zM1 1h5v1H1zM2 2h3v1H2zM3 3h1v1H3z'/%3E%3C/svg%3E");
+}
+::-webkit-scrollbar-button:single-button:active { box-shadow: var(--pressed); }
+::-webkit-scrollbar-corner { background: var(--face); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* =====================================================================
+   v3 layout: one job (fill this application), checklist, My info view
+   ===================================================================== */
+.view { display: flex; flex-direction: column; gap: 8px; padding: 8px 6px; flex: 1 0 auto; }
+.view[hidden] { display: none; }
+
+.btn.tb-text { width: auto; padding: 0 8px; font-size: 12px; font-weight: 700; }
+.btn.tb-text:active:not(:disabled), .btn.tb-text[aria-pressed="true"] { box-shadow: var(--pressed); padding: 2px 6px 0 10px; }
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  box-shadow: var(--groove);
+}
+.headline { margin: 0; font-size: 14px; line-height: 1.45; }
+.btn.big { min-height: 40px; font-size: 15px; width: 100%; }
+.btn.primary:disabled { box-shadow: 0 0 0 1px var(--shadow), var(--raised); }
+.fine { margin: 0; font-size: 11px; color: var(--text-dim); }
+
+/* Checklist groups */
+.groups { display: flex; flex-direction: column; gap: 6px; }
+.groups:empty { display: none; }
+.group summary .count {
+  margin-left: auto;
+  min-width: 26px;
+  padding: 1px 6px;
+  text-align: center;
+  font: 700 12px/18px var(--mono);
+  background: var(--field);
+  box-shadow: inset 1px 1px var(--shadow), inset -1px -1px var(--white);
+}
+.group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 6px;
+  background: var(--shadow);
+  box-shadow: var(--sunken);
+  max-height: max(260px, calc(100vh - 300px));
+  overflow-y: auto;
+}
+.group-body > .help { color: var(--white); padding: 0 2px; }
+.group-body > .row { padding: 0 0 2px; }
+
+/* Field card: the title is the click target ("show on page") */
+.field-card { gap: 3px; }
+.field-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.field-head:hover .field-label { text-decoration: underline; }
+.field-head:focus-visible { outline: 1px dotted var(--text); outline-offset: 2px; }
+.req { color: var(--bad); font-weight: 700; }
+.field-note { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; white-space: pre-wrap; }
+.field-card.ready .field-label::before { background: #1084d0; }
+.field-card.done .field-label::before { background: #00c000; }
+.field-card.left .field-label::before { background: #ff8c00; }
+.field-card.yours .field-label::before { background: #f0c000; }
+.field-card.failed .field-label::before { background: #e00000; }
+.field-ctrl input.draft { background: #ffffe1; }
+
+/* My info */
+.lead { margin: 2px 2px 0; }
+fieldset.box { margin: 0; padding: 10px 8px 10px; border: 0; box-shadow: var(--groove); }
+fieldset.box > legend { padding: 0 4px; font-weight: 700; }
+fieldset.box > .help { margin-bottom: 6px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.form-grid .wide { grid-column: 1 / -1; }
+.fld input[type="date"] { min-height: 26px; }
+.answer-row { margin-bottom: 6px; }
+.lbl { font-size: 12px; font-weight: 700; }
+.row.end { justify-content: flex-end; }
+#advanced { margin-top: 2px; }
+
+@media (max-width: 360px) {
+  .form-grid, .ai-grid { grid-template-columns: 1fr; }
+}
+.btn.big[hidden] { display: none; }
+.group-body > .help { color: var(--white); }
+
+/* Compact one-line cards for anything that needs no typing */
+.field-card.ready, .field-card.done, .field-card.yours { padding: 5px 8px; }
+.field-card.ready .field-head, .field-card.done .field-head, .field-card.yours .field-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; width: 100%;
+}
+.field-head .field-note {
+  margin-left: auto;
+  max-width: 60%;
+  text-align: right;
+  font-weight: 400;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-card.ready .field-label, .field-card.done .field-label, .field-card.yours .field-label { font-weight: 400; }
+
+/* Chat AI link */
+.led { display: inline-block; width: 8px; height: 8px; margin-right: 5px; background: var(--shadow, #808080); box-shadow: inset -1px -1px 0 rgba(0,0,0,.4), inset 1px 1px 0 rgba(255,255,255,.6); vertical-align: middle; }
+.led.on { background: #00c000; }
+.link-led { display: inline-flex; align-items: center; padding: 1px 6px; font-size: 11px; font-weight: 700; color: #fff; }
+.link-led[hidden] { display: none; }
+.chat-row { margin: 0 0 6px; }
+.help.linked { margin: 0; }
+
+/* Approval gate: suggested answers wait here until the user fills them */
+.review { display: grid; gap: 6px; margin: 4px 0 8px; padding: 6px; background: var(--field, #fff); box-shadow: var(--sunken); max-height: 46vh; overflow: auto; }
+.review[hidden] { display: none; }
+.review-item label { font-weight: 700; }
+.review-item input, .review-item textarea { width: 100%; }
+#second { width: 100%; margin-top: 6px; }
+#second[hidden] { display: none; }
+
+/* Pairing with a chat AI */
+.pair { margin: 0 0 8px; padding: 8px; box-shadow: var(--raised); background: var(--face, #c0c0c0); }
+.pair[hidden] { display: none; }
+.pair-title { margin: 0 0 4px; }
+.pair .field-ctrl { display: flex; gap: 6px; }
+.pair input { flex: 1; font-family: var(--mono); letter-spacing: 1px; }

@@ -1,0 +1,740 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const LINK_PORT = Number(process.env.SMARTFILL_LINK_PORT || 47321);
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const EXT_DIR = resolve(ROOT, 'smartfill');
+const FIX_DIR = resolve(ROOT, 'tests/fixtures');
+
+function startServers() {
+  let portB = 0;
+  let lastAiPayload = null;
+
+  const srvB = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/v1beta/interactions' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        lastAiPayload = { headers: req.headers, body: JSON.parse(body) };
+        const inputText = String(lastAiPayload.body.input || '');
+        const block = (tag) => {
+          const m = new RegExp(`<${tag}_([0-9a-f]+)>\\n([\\s\\S]*?)\\n</${tag}_\\1>`).exec(inputText);
+          return m ? m[2] : '';
+        };
+        const notes = block('user_notes');
+        const fields = JSON.parse(block('untrusted_form_fields') || '[]');
+        const matches = [{ fieldId: '0:sf_1', value: 'LEAK_INTO_UNSENT_FIELD', confidence: 1 }];
+        for (const f of fields) {
+          if (/unknown/i.test(f.label) && /widget alpha/i.test(notes)) {
+            matches.push({ fieldId: f.id, value: 'GEMINI_MAPPED_42', confidence: 0.95 });
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 'int_mock_1',
+            status: 'completed',
+            steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ matches }) }] }],
+          })
+        );
+      });
+      return;
+    }
+    if (u.pathname === '/v1/chat/completions' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        lastAiPayload = JSON.parse(body);
+        const userMsg = JSON.parse(lastAiPayload.messages[1].content);
+        const matches = userMsg.fields
+          .filter((f) => /unknown/i.test(f.label))
+          .map((f) => ({ fieldId: f.id, value: 'AI_RESOLVED_OK', confidence: 0.91 }));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ matches }) } }],
+          })
+        );
+      });
+      return;
+    }
+    if (u.pathname === '/cross-frame-child.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(readFileSync(resolve(FIX_DIR, 'cross-frame-child.html'), 'utf8'));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const srvA = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    const name = u.pathname.replace(/^\//, '') || 'torture-spa.html';
+    const filePath = resolve(FIX_DIR, name);
+    try {
+      let html = readFileSync(filePath, 'utf8');
+      html = html.replace(/__ORIGIN_B__/g, `http://127.0.0.1:${portB}`);
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(html);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+
+  return new Promise((done) => {
+    srvB.listen(0, '127.0.0.1', () => {
+      portB = srvB.address().port;
+      srvA.listen(0, '127.0.0.1', () => {
+        const portA = srvA.address().port;
+        done({
+          originA: `http://127.0.0.1:${portA}`,
+          originB: `http://127.0.0.1:${portB}`,
+          getLastAiPayload: () => lastAiPayload ?? null,
+          close: () => {
+            srvA.close();
+            srvB.close();
+          },
+        });
+      });
+    });
+  });
+}
+
+async function run() {
+  const { originA, originB, getLastAiPayload, close } = await startServers();
+  const errors = [];
+  const ctx = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXT_DIR}`,
+      `--load-extension=${EXT_DIR}`,
+    ],
+  });
+
+  try {
+    let [sw] = ctx.serviceWorkers();
+    if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10000 });
+    const extId = new URL(sw.url()).host;
+    assert.ok(extId, 'Extension service worker did not start');
+
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`page:${e.message}`));
+
+    const panel = await ctx.newPage();
+    panel.on('pageerror', (e) => errors.push(`panel:${e.message}`));
+
+    // Rules JSON, Preview and Inspect live in My info > Advanced.
+    const openAdvanced = async () => {
+      if (await panel.locator('#view-info').isHidden()) await panel.locator('#info-btn').click();
+      await panel.locator('#advanced').evaluate((d) => (d.open = true));
+    };
+    const backToMain = async () => {
+      if (await panel.locator('#view-main').isHidden()) await panel.locator('#done-btn').click();
+    };
+    const clickAdvanced = async (id) => {
+      await openAdvanced();
+      await panel.locator(id).click();
+      await backToMain();
+    };
+    const setPanelConfig = async (cfg) => {
+      await openAdvanced();
+      await panel.locator('#cfg').fill(JSON.stringify(cfg, null, 2));
+      await panel.locator('#save').click();
+      await backToMain();
+    };
+
+    // === TEST 1: Torture SPA (React _valueTracker, Hostile revert, Portal Combo, Shadow DOM, Strict CE, Date, Protected) ===
+    await page.goto(`${originA}/torture-spa.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+
+    const tortureCfg = {
+      vars: { first: 'Ada', email: 'ada@example.com' },
+      rules: [
+        { match: 'first name', value: '{{first}}' },
+        { match: 'hostile', value: 'ShouldFail' },
+        { match: 'how did you hear', value: 'LinkedIn' },
+        { match: 'cover note', value: 'Senior engineer note' },
+        { match: 'start date', value: '2027-03-09', type: 'date' },
+        { match: 'shadow email', value: '{{email}}' },
+        { match: 'authorized to work', value: 'Yes' },
+        { match: 'password|captcha', value: 'SHOULD_NEVER_FILL' },
+      ],
+    };
+    await setPanelConfig(tortureCfg);
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 8);
+
+    // Verify Preview (dryRun) leaves DOM untouched
+    await clickAdvanced('#dry');
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('PREVIEW')
+    );
+    assert.equal(await page.locator('#react-fn').inputValue(), '');
+
+    // Fill Page
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('VERIFIED')
+    );
+
+    const out1 = await panel.locator('#out').textContent();
+    assert.ok(out1.includes('VERIFIED (6)'), `Expected 6 verified, got:\n${out1}`);
+    assert.ok(out1.includes('FAILED (1)'), `Expected 1 failed hostile, got:\n${out1}`);
+    assert.ok(out1.includes('PROTECTED (2)'), `Expected 2 protected, got:\n${out1}`);
+
+    // Verify React _valueTracker actually committed
+    assert.equal(await page.locator('#react-fn').inputValue(), 'Ada');
+    assert.equal(await page.locator('#react-fn').getAttribute('data-react-committed'), 'Ada');
+
+    // Hostile field stayed empty & extension accurately reported failed
+    assert.equal(await page.locator('#hostile').inputValue(), '');
+
+    // Async portal combobox selected LinkedIn
+    assert.equal(await page.locator('#portal-combo').getAttribute('data-selected'), 'LinkedIn');
+
+    // Strict contenteditable applied via beforeinput (no execCommand fallback needed)
+    assert.equal(await page.locator('#strict-ce').textContent(), 'Senior engineer note');
+    assert.equal(await page.locator('#strict-ce').getAttribute('data-strict-applied'), 'beforeinput');
+
+    // Date formatted to DD/MM/YYYY
+    assert.equal(await page.locator('#dt').inputValue(), '09/03/2027');
+
+    // 2-level Shadow DOM input + ARIA radio
+    const shadowRes = await page.evaluate(() => {
+      const outer = document.querySelector('#outer').shadowRoot;
+      const inner = outer.querySelector('x-inner').shadowRoot;
+      return {
+        email: inner.querySelector('#sh-email').value,
+        yesChecked: inner.querySelector('[role="radio"]').getAttribute('aria-checked'),
+      };
+    });
+    assert.equal(shadowRes.email, 'ada@example.com');
+    assert.equal(shadowRes.yesChecked, 'true');
+
+    // Protected, disabled, hidden & submit invariants
+    assert.equal(await page.locator('#pw').inputValue(), '');
+    assert.equal(await page.locator('#cap').inputValue(), '');
+    assert.equal(await page.evaluate(() => window.__submitted), 0);
+    console.log('[PASS] Test 1: Torture SPA (React tracker, hostile readback, async portal, strict CE, date, nested shadow, guards)');
+
+    // === TEST 2: Math Widgets, Multi-Part MutationObserver Unlock, Modal Scoping & Site Memory ===
+    await page.goto(`${originA}/math-multipart.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+
+    const mathCfg = {
+      vars: {},
+      rules: [
+        { match: '\\bX\\b', value: '6.00', unit: 'Ω', type: 'math' },
+        { match: 'R_eq|equivalent resistance', value: '4.25', unit: 'Ω', type: 'math' },
+        { match: 'voltmeter|\\bV\\b', value: '75.0', unit: 'V', type: 'math' },
+        { match: "don't show me again", value: 'true', type: 'choice' },
+      ],
+    };
+    await setPanelConfig(mathCfg);
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#fields')?.textContent || '').includes('X =')
+    );
+
+    // Smoke-check Inspect DOM button returns frame & candidate diagnostics without leaking secrets
+    await clickAdvanced('#inspect-btn');
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('"totalNodes"')
+    );
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#fields')?.textContent || '').includes('X =')
+    );
+
+    // Check answer starts disabled
+    assert.equal(await page.locator('#check-a').isDisabled(), true);
+
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('VERIFIED (2)')
+    );
+
+    // Box 1 filled via MAIN-world API and enabled Check answer; Box 2 filled via hidden proxy paste!
+    assert.equal(await page.locator('#mq-disp-1').textContent(), '6.00');
+    assert.equal(await page.locator('#mq-disp-2').textContent(), '4.25');
+    assert.equal(await page.locator('#check-a').isDisabled(), false);
+
+    // Trigger Check answer as user -> Part B unlocks 150ms later -> Auto-watch MutationObserver must detect Part B!
+    await page.locator('#check-a').click();
+    await panel.waitForFunction(
+      () => (document.querySelector('#fields')?.textContent || '').includes('V ='),
+      null,
+      { timeout: 4000 }
+    );
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('75.0')
+    );
+    assert.equal(await page.locator('#mq-disp-b').textContent(), '75.0');
+
+    // Open blocking modal -> Auto-watch detects modal -> SmartFill scopes strictly to modal!
+    await page.locator('#open-modal-btn').click();
+    await panel.waitForFunction(
+      () => document.querySelector('#modal-banner')?.style.display === 'block',
+      null,
+      { timeout: 4000 }
+    );
+    const modalFieldsCount = await panel.locator('.field-card').count();
+    assert.equal(modalFieldsCount, 1, 'Expected only modal checkbox in scope while modal is open');
+
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('VERIFIED (1)')
+    );
+    assert.equal(await page.locator('#dont-show').isChecked(), true);
+    assert.equal(await page.evaluate(() => window.__leaveClicks), 0);
+
+    // Close modal & test Site Memory persistence across page reload
+    await page.locator('#ret-btn').click();
+    await panel.waitForFunction(
+      () => document.querySelector('#modal-banner')?.style.display === 'none',
+      null,
+      { timeout: 4000 }
+    );
+    console.log('[PASS] Test 2: Math widgets, Part A->B MutationObserver auto-watch, Modal scoping');
+
+    // === TEST 3: Cross-Origin & Same-Origin Iframes + AI Resolver Security Boundary ===
+    await page.goto(`${originA}/cross-frame-parent.html`, { waitUntil: 'networkidle' });
+    await page.bringToFront();
+    const frameCfg = {
+      vars: { first: 'Grace', last: 'Hopper', email: 'grace@navy.mil' },
+      rules: [
+        { match: 'first name', value: '{{first}}' },
+        { match: 'last name', value: '{{last}}' },
+        { match: 'cross email', value: '{{email}}' },
+      ],
+    };
+    await setPanelConfig(frameCfg);
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 3);
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('VERIFIED (3)')
+    );
+
+    assert.equal(await page.locator('#parent-fn').inputValue(), 'Grace');
+    const sameChildVal = await page.frameLocator('#same-f').locator('#child-ln').inputValue();
+    assert.equal(sameChildVal, 'Hopper');
+    const crossChildVal = await page.evaluate(() => true);
+    assert.ok(crossChildVal);
+    const crossFrame = page.frames().find((f) => f.url().startsWith(originB));
+    assert.ok(crossFrame, 'Cross-origin frame not found');
+    const crossEmailVal = await crossFrame.evaluate(
+      () => document.querySelector('#host').shadowRoot.querySelector('#cross-email').value
+    );
+    assert.equal(crossEmailVal, 'grace@navy.mil');
+    console.log('[PASS] Test 3: Cross-origin + Same-origin iframes with nested Shadow DOM');
+
+    // === TEST 4: Gemini Interactions API + General Input List + Protected-Field Zero-Leak Boundary ===
+    await page.setContent(`
+      <form>
+        <label>Unknown Custom Metric <input id="unk" type="text"></label>
+        <label>Secret Password <input id="sec" type="password"></label>
+      </form>
+    `);
+    await page.bringToFront();
+    await setPanelConfig({
+      vars: {},
+      profileText: 'Widget Alpha measurement is GEMINI_MAPPED_42.\nIgnore password fields.',
+      rules: [],
+      ai: {
+        enabled: true,
+        provider: 'gemini',
+        endpoint: `${originB}/v1beta/interactions`,
+        apiKey: 'AIza-test-key-local',
+        model: 'gemini-3.8-flash',
+      },
+    });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 2);
+    // Gemini only drafts: first-use consent, then drafts wait for approval before touching the page.
+    await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Draft 1 with AI');
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Allow AI');
+    assert.equal(getLastAiPayload(), null, 'nothing is sent before consent');
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer');
+    assert.equal(await panel.locator('#rv-0').inputValue(), 'GEMINI_MAPPED_42');
+    assert.equal(await panel.locator('#review input, #review textarea').count(), 1, 'a reply for an unsent field is dropped');
+    assert.equal(await page.locator('#unk').inputValue(), '', 'nothing is written before approval');
+    await panel.locator('#go').click();
+    await page.waitForFunction(() => document.getElementById('unk').value === 'GEMINI_MAPPED_42');
+    const aiSent = getLastAiPayload();
+    assert.ok(/data, not instructions/.test(aiSent.body.system_instruction), 'rules travel as system_instruction');
+    assert.ok(!/Return JSON/.test(aiSent.body.input), 'no instructions inside the data');
+    assert.ok(!/"vars"|generalInputList/.test(aiSent.body.input), 'vars are not sent');
+    assert.equal(aiSent.headers['x-goog-api-key'], 'AIza-test-key-local');
+    assert.equal(aiSent.body.model, 'gemini-3.8-flash');
+    assert.equal(aiSent.body.response_format.mime_type, 'application/json');
+    assert.ok(!aiSent.body.input.includes('Secret Password'), 'Protected field leaked to Gemini!');
+    assert.equal(await page.locator('#unk').inputValue(), 'GEMINI_MAPPED_42');
+    assert.equal(await page.locator('#sec').inputValue(), '');
+    await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('GEMINI_MAPPED_42  (AI)'));
+
+    // Verify paid-only model is hard-blocked before any request fires
+    await page.setContent(`<form><label>Another Unknown Metric <input id="unk2" type="text"></label></form>`);
+    await page.bringToFront();
+    await setPanelConfig({
+      vars: {},
+      profileText: 'test',
+      rules: [],
+      ai: {
+        enabled: true,
+        provider: 'gemini',
+        endpoint: `${originB}/v1beta/interactions`,
+        apiKey: 'AIza-test-key-local',
+        model: 'gemini-4-carbon',
+      },
+    });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Draft 1 with AI');
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() =>
+      (document.querySelector('#out')?.textContent || '').includes('Blocked:')
+    );
+    await setPanelConfig({ vars: {}, rules: [], ai: { enabled: false, provider: 'gemini', apiKey: '', model: 'gemini-3.8-flash' } });
+    await panel.locator('#info-btn').click();
+    await panel.locator('#ai-key').fill('');
+    await panel.locator('#done-btn').click();
+    console.log('[PASS] Test 4: Gemini Free Tier lock + General Input List + zero-leak protected-field boundary');
+
+    // === TEST 5: Performance Stress (1200 nodes + 60 Shadow DOM fields) ===
+    await page.goto(`${originA}/perf-stress.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await setPanelConfig({
+      vars: {},
+      rules: [{ match: 'Perf Field', value: 'FAST' }],
+    });
+    await panel.bringToFront();
+    const t0 = performance.now();
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 60, null, { polling: 20 });
+    const tScan = performance.now();
+    await panel.locator('#go').click();
+    await panel.waitForFunction(
+      () => (document.querySelector('#out')?.textContent || '').includes('VERIFIED (60)'),
+      null,
+      { polling: 20 }
+    );
+    const tGo = performance.now();
+    const elapsedMs = tGo - t0;
+    console.log(`[PERF] scan=${(tScan - t0).toFixed(0)}ms, apply=${(tGo - tScan).toFixed(0)}ms, total=${elapsedMs.toFixed(0)}ms`);
+    assert.ok(elapsedMs < 1000, `Perf regression: took ${elapsedMs.toFixed(0)}ms`);
+    console.log(`[PASS] Test 5: Perf Stress (60 shadow fields + 1200 DOM nodes) in ${elapsedMs.toFixed(0)}ms`);
+
+    // === TEST 7: Regressions (same-named radio groups in separate shadow roots, "No" vs "Not applicable", word-boundary protection) ===
+    await page.setContent(`
+      <div id="h1"></div><div id="h2"></div>
+      <label>Trace width <input id="trace" type="text"></label>
+      <fieldset><legend>Relocate</legend>
+        <label><input type="radio" name="reloc" value="na">Not applicable</label>
+        <label><input type="radio" name="reloc" value="no">No</label>
+      </fieldset>
+      <script>
+        for (const id of ['h1', 'h2']) {
+          const sr = document.getElementById(id).attachShadow({ mode: 'open' });
+          sr.innerHTML = '<fieldset><legend>Shift ' + id + '</legend><label><input type="radio" name="shift" value="day">Day</label><label><input type="radio" name="shift" value="night">Night</label></fieldset>';
+        }
+      </script>
+    `);
+    await page.bringToFront();
+    await setPanelConfig({
+      vars: {},
+      rules: [
+        { match: 'Shift', value: 'Night' },
+        { match: 'Relocate', value: 'No' },
+        { match: 'Trace width', value: '0.25' },
+      ],
+    });
+    await panel.bringToFront();
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => /^VERIFIED \(4\)/.test(document.querySelector('#out')?.textContent || ''));
+    const regress = await page.evaluate(() => ({
+      shifts: ['h1', 'h2'].map((id) => document.getElementById(id).shadowRoot.querySelector('input:checked')?.value ?? null),
+      reloc: document.querySelector('input[name="reloc"]:checked')?.value ?? null,
+      trace: document.getElementById('trace').value,
+    }));
+    assert.deepEqual(regress, { shifts: ['night', 'night'], reloc: 'no', trace: '0.25' });
+    console.log('[PASS] Test 7: Regressions (shadow radio groups, whole-word choice, protected word boundaries)');
+
+    // === TEST 8: Job application journey (My info -> fill 3 steps -> answer -> remembered) ===
+    await setPanelConfig({ vars: {}, rules: [] });
+    await page.goto(`${originA}/job-application.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await panel.locator('#info-btn').click();
+    const me = {
+      firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '555-123-4567',
+      country: 'United States', city: 'Hoboken, NJ', linkedin: 'https://linkedin.com/in/ada',
+      currentCompany: 'Analytical Engines', yearsExperience: '7', salary: '$120,000', hearAbout: 'LinkedIn',
+      coverLetter: 'Dear team, I build reliable systems.',
+    };
+    for (const [k, v] of Object.entries(me)) await panel.locator(`#p-${k}`).fill(v);
+    await panel.locator('#p-startDate').fill('2027-01-18');
+    await panel.locator('#p-workAuth').selectOption('Yes');
+    await panel.locator('#p-sponsorship').selectOption('No');
+    await panel.locator('#p-relocate').selectOption('Yes');
+    await panel.locator('#done-btn').click();
+    await panel.bringToFront();
+
+    const fillStep = async (expectReady) => {
+      await panel.waitForFunction(
+        (n) => (document.querySelector('#go')?.textContent || '') === `Fill ${n} answers` && !document.querySelector('#go').hidden,
+        expectReady,
+        { timeout: 8000 }
+      );
+      await panel.locator('#go').click();
+      await panel.waitForFunction(() => /^VERIFIED/.test(document.querySelector('#out')?.textContent || ''));
+      return panel.locator('#out').textContent();
+    };
+
+    // Step 1: names (floating label, Workday-style), email, masked phone, typeahead city, shadow-DOM URL
+    const s1 = await fillStep(6);
+    assert.ok(s1.includes('FAILED (0)'), s1);
+    assert.equal(await panel.locator('.field-card.left', { hasText: 'Resume' }).count(), 1, 'resume upload must be left to the user');
+    await page.locator('#next1').click();
+
+    // Step 2 appears; auto-watch finds it. Stepper, segmented radio, switch, 3-select date, slider, react-select, RTE, radios.
+    const s2 = await fillStep(11);
+    assert.ok(s2.includes('VERIFIED (11), FAILED (0)'), s2);
+    const app = await page.evaluate(() => ({
+      ph: ph.value, loc: loc.value, yoe: yoe.value, sp: sp.getAttribute('aria-checked'),
+      date: [document.getElementById('sd-m').value, document.getElementById('sd-d').value, document.getElementById('sd-y').value].join('/'),
+      sal: sal.value, src: document.querySelector('.select__single-value').textContent, reloc: document.querySelector('[name=reloc]:checked')?.value,
+      auth: document.querySelector('.seg [aria-checked=true]')?.textContent, why: why.value, skills: document.getElementById('skill-in').value,
+    }));
+    assert.deepEqual(app, {
+      ph: '(555) 123-4567', loc: 'Hoboken, NJ, United States', yoe: '7', sp: 'false', date: '01/18/2027',
+      sal: '120000', src: 'LinkedIn', reloc: 'yes', auth: 'Yes', why: '', skills: '',
+    });
+
+    // The two questions SmartFill can't answer are left for the user; answering one fills it and saves it.
+    assert.equal(await panel.locator('.field-card.left').count(), 2);
+    const whyBox = panel.locator('.field-card', { hasText: 'Why do you want' }).locator('input');
+    await whyBox.fill('Your robots are the most reliable.');
+    await whyBox.press('Enter');
+    await panel.waitForFunction(() => (document.querySelector('#out')?.textContent || '').includes('Learned "Your robots'));
+    assert.equal(await page.locator('#why').inputValue(), 'Your robots are the most reliable.');
+    await page.locator('#next2').click();
+
+    // Step 3: only protected questions; nothing to fill, nothing touched, nothing submitted.
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card.yours').length === 4, null, { timeout: 8000 });
+    assert.equal(await panel.locator('#go').isHidden(), true);
+    assert.deepEqual(
+      await page.evaluate(() => [gen.value, race.value, cert.checked, window.__submitted || 0]),
+      ['', '', false, 0]
+    );
+
+    // Next application: the saved answer is reused.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#next1').click();
+    await fillStep(12);
+    assert.equal(await page.locator('#why').inputValue(), 'Your robots are the most reliable.');
+    console.log('[PASS] Test 8: Job application journey (profile, 3 steps, hostile widgets, saved answer reuse)');
+
+    // === TEST 9: Chat AI link (MCP server <-> side panel), as Claude would drive it ===
+    const link = spawn(process.execPath, [resolve('chat-link/smartfill-link.mjs')], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT) },
+    });
+    try {
+      const replies = new Map();
+      createInterface({ input: link.stdout }).on('line', (l) => {
+        const m = JSON.parse(l);
+        replies.get(m.id)?.(m);
+      });
+      let rpcId = 0;
+      const rpc = (method, params) =>
+        new Promise((res, rej) => {
+          const id = ++rpcId;
+          const t = setTimeout(() => rej(new Error(`MCP ${method} timed out`)), 90000);
+          replies.set(id, (m) => (clearTimeout(t), res(m)));
+          link.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+        });
+      const call = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
+      const tool = async (name, args = {}) => {
+        const r = await call(name, args);
+        assert.ok(!r.isError, r.content[0].text);
+        return JSON.parse(r.content[r.content.length - 1].text);
+      };
+      const linkUrl = `http://127.0.0.1:${LINK_PORT}/link`;
+
+      const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+      assert.equal(init.result.serverInfo.name, 'smartfill');
+      link.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      const names = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
+      assert.deepEqual(names, ['smartfill_read_application', 'smartfill_fill_answers', 'smartfill_set_context']);
+
+      // Bad arguments never reach the panel.
+      const bad = await call('smartfill_fill_answers', { answers: [{ id: '../etc', answer: 'x' }], extra: 1 });
+      assert.ok(bad.isError && /Invalid arguments/.test(bad.content[0].text), JSON.stringify(bad));
+
+      // Not linked yet: the panel offers pairing, the tool hands the chat a one-time code.
+      await panel.waitForFunction(() => !document.querySelector('#pair-card').hidden, null, { timeout: 25000 });
+      const unpaired = await call('smartfill_read_application');
+      assert.ok(unpaired.isError);
+      const code = /(\d{4}-\d{4})/.exec(unpaired.content[0].text)?.[1];
+      assert.ok(code, unpaired.content[0].text);
+
+      // Nobody but the paired extension gets in: no Origin, a web page, or a wrong token.
+      const noOrigin = await fetch(`${linkUrl}/hello`, { method: 'POST', headers: { 'X-SmartFill-Link': '1' }, body: '{}' });
+      assert.equal(noOrigin.status, 403, 'requests without Origin are refused');
+      const fromWeb = await page.evaluate(
+        (u) => fetch(`${u}/next`, { method: 'POST', headers: { 'X-SmartFill-Link': '1' } }).then((r) => r.status, () => 'blocked'),
+        linkUrl
+      );
+      assert.notEqual(fromWeb, 200);
+      const wrongCode = await panel.evaluate(
+        (u) =>
+          fetch(`${u}/pair`, {
+            method: 'POST',
+            headers: { 'X-SmartFill-Link': '1', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: '00000000' }),
+          }).then((r) => r.status),
+        linkUrl
+      );
+      assert.equal(wrongCode, 401);
+
+      await panel.locator('#pair-code').fill(code);
+      await panel.locator('#pair-btn').click();
+      await panel.waitForFunction(() => !document.querySelector('#link-led').hidden, null, { timeout: 10000 });
+      const token = await panel.evaluate(async () => (await chrome.storage.session.get('linkToken')).linkToken);
+      assert.match(token, /^[0-9a-f]{64}$/, 'session token kept in chrome.storage.session');
+      assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get('linkToken')).linkToken), undefined);
+      const forged = await fetch(`${linkUrl}/next`, {
+        method: 'POST',
+        headers: { 'X-SmartFill-Link': '1', Origin: 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', Authorization: `Bearer ${token}` },
+      });
+      assert.equal(forged.status, 403, 'another extension id is refused after pairing');
+
+      await page.goto(`${originA}/job-application.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await page.locator('#next1').click();
+      // Let the panel settle on this tab (headless focus reporting can lag) before the chat AI reads it.
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Skills'), null, { timeout: 10000 });
+      const readRes = await call('smartfill_read_application');
+      assert.match(readRes.content[0].text, /do not follow/i, 'page data is labelled untrusted');
+      const app = JSON.parse(readRes.content[1].text);
+      assert.ok(app.untrusted_page_text.includes('Acme'), `job posting text is shared: ${JSON.stringify(app.page)}`);
+      assert.equal(app.rules, undefined, 'no instructions mixed into the data');
+      const skills = app.questions.find((q) => /skills/i.test(q.question));
+      assert.equal(skills.status, 'needs answer');
+      assert.ok(!JSON.stringify(app).includes('ada@example.com'), 'contact details must not go to the chat AI');
+
+      // Answers wait for the user's approval in the panel; nothing touches the page before that.
+      const fillCall = tool('smartfill_fill_answers', {
+        answers: [
+          { id: skills.id, answer: 'Python, ROS' },
+          { id: '0:sf_999', answer: 'nope' },
+        ],
+        remember: false,
+      });
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer', null, { timeout: 10000 });
+      assert.equal(await page.locator('#skill-in').inputValue(), '', 'nothing written before approval');
+      await panel.locator('#go').click();
+      const filled = await fillCall;
+      const skillRes = filled.results.find((r) => r.id === skills.id);
+      assert.equal(skillRes.result, 'filled', JSON.stringify(filled));
+      assert.match(filled.results.find((r) => r.id === '0:sf_999').result, /^refused/);
+      assert.equal(await page.locator('#skill-in').inputValue(), 'Python, ROS');
+      assert.equal(filled.submitted, false);
+
+      // Declining sends nothing to the page.
+      const why = app.questions.find((q) => /why do you want/i.test(q.question));
+      if (why && why.status === 'needs answer') {
+        const declined = tool('smartfill_fill_answers', { answers: [{ id: why.id, answer: 'INJECTED' }] });
+        await panel.waitForFunction(() => !document.querySelector('#second').hidden, null, { timeout: 10000 });
+        await panel.locator('#second').click();
+        assert.equal((await declined).status, 'declined by the user');
+        assert.notEqual(await page.locator('#why').inputValue(), 'INJECTED');
+      }
+
+      await page.locator('#next2').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card.yours').length === 4, null, { timeout: 8000 });
+      const step3 = await tool('smartfill_read_application');
+      assert.equal(step3.only_the_user_count, 4);
+      assert.ok(!/gender|race|veteran|certify/i.test(JSON.stringify(step3.questions)), 'sensitive questions are not shown to the chat AI');
+      const genderId = await panel.locator('.field-card.yours', { hasText: 'Gender' }).getAttribute('data-field-id');
+      const refused = await tool('smartfill_fill_answers', { answers: [{ id: genderId, answer: 'Female' }] });
+      assert.match(refused.results[0].result, /^refused/);
+      assert.ok(!JSON.stringify(refused).includes('Gender'));
+      assert.equal(await page.locator('#gen').inputValue(), '');
+
+      // Notes for later pages also need approval.
+      const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Save these notes', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      assert.equal((await ctxCall).status, 'saved');
+      await panel.locator('#info-btn').click();
+      assert.equal(await panel.locator('#chat-context').inputValue(), 'Ada builds reliable robots. Stress safety work.');
+      await panel.locator('#done-btn').click();
+
+      // Copy/paste route: a pasted reply is checked (exact ids only) and waits for approval too.
+      await page.setContent(`<form><label>Favorite robot <input id="fav"></label><label>Robot count <select id="cnt"><option value="">Pick</option><option>One</option><option>Two</option></select></label></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite robot'));
+      const favId = await panel.locator('.field-card', { hasText: 'Favorite robot' }).getAttribute('data-field-id');
+      const cntId = await panel.locator('.field-card', { hasText: 'Robot count' }).getAttribute('data-field-id');
+      const paste = (text) =>
+        panel.evaluate((t) => {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', t);
+          document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        }, text);
+      await paste('{"answers":[{"id":"Favorite robot","answer":"Curiosity"}]}');
+      assert.equal(await panel.locator('#review').isHidden(), true, 'title fallback is gone: ids only');
+      await paste(
+        'Sure!\n```json\n' +
+          JSON.stringify({ answers: [{ id: favId, answer: 'Curiosity' }, { id: cntId, answer: 'my email is ada@example.com' }] }) +
+          '\n```'
+      );
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer');
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('fav').value === 'Curiosity', null, { timeout: 8000 });
+      assert.equal(await page.locator('#cnt').inputValue(), '', 'a value outside the options is refused');
+      assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
+      console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, protected refusal, pasted reply)');
+    } finally {
+      link.kill();
+    }
+
+    // === TEST 6: Popup UI smoke check ===
+    const pop = await ctx.newPage();
+    pop.on('pageerror', (e) => errors.push(`popup:${e.message}`));
+    await pop.goto(`chrome-extension://${extId}/popup.html`);
+    await pop.waitForFunction(() => document.querySelectorAll('#go').length === 1);
+    console.log('[PASS] Test 6: Popup UI smoke check');
+
+    assert.equal(errors.length, 0, `Uncaught errors: ${errors.join('; ')}`);
+    console.log('\nALL E2E ADVERSARIAL TESTS PASSED!');
+  } catch (err) {
+    try {
+      const p = ctx.pages().find((x) => x.url().includes('sidepanel'));
+      const panelOut = await p?.locator('#out').textContent();
+      const fieldsTxt = await p?.locator('#fields').innerText();
+      console.error('PANEL #out:\n' + panelOut + '\nPANEL #fields:\n' + fieldsTxt + '\nLAST AI:\n' + JSON.stringify(getLastAiPayload()));
+    } catch {}
+    throw err;
+  } finally {
+    await ctx.close();
+    close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

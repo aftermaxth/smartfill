@@ -1,0 +1,119 @@
+export type FieldKind =
+  | 'math'
+  | 'combo'
+  | 'select'
+  | 'choice'
+  | 'date'
+  | 'editable'
+  | 'spin'
+  | 'file'
+  | 'input';
+
+export interface FieldIR {
+  id: string;
+  frameId?: number;
+  kind: FieldKind;
+  label: string;
+  prefix: string;
+  suffix: string;
+  prompt: string;
+  options?: string[];
+  value: string;
+  required: boolean;
+  protected: boolean;
+  signature: string;
+}
+
+export interface Rule {
+  match: string;
+  value: string;
+  type?: 'date' | 'math' | 'choice';
+  unit?: string;
+  priority?: number;
+}
+
+export interface AiConfig {
+  enabled: boolean;
+  provider?: 'gemini';
+  /** Development builds only: a local test server (see geminiEndpoint). Ignored in release builds. */
+  endpoint?: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface SavedAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface Config {
+  vars: Record<string, string>;
+  /** "My info": keyed by PROFILE_FIELDS[].key */
+  profile?: Record<string, string>;
+  /** Answers the user typed for specific questions, reused on later applications. */
+  answers?: SavedAnswer[];
+  profileText?: string;
+  /** Summary handed over by the user's chat AI (SmartFill link); used by the small AI for gaps. */
+  chatContext?: string;
+  /** When the user agreed to send data to Gemini (first-use consent), as a timestamp. */
+  aiConsentAt?: number;
+  /** Desired salary is sent to the AI only if the user turns this on. */
+  shareSalaryWithAi?: boolean;
+  rules: Rule[];
+  ai?: AiConfig;
+}
+
+export interface SiteMemoryEntry {
+  value: string;
+  updatedAt: number;
+  hits: number;
+}
+
+export type SiteMemoryMap = Record<string, SiteMemoryEntry>;
+
+export interface FillPlanItem {
+  fieldId: string;
+  value: string;
+  type?: Rule['type'];
+  source: 'override' | 'memory' | 'rule' | 'fuzzy' | 'ai';
+  confidence: number;
+}
+
+export interface FillOutcome {
+  id: string;
+  frameId?: number;
+  label: string;
+  kind: FieldKind;
+  value: string;
+  status: 'verified' | 'preview' | 'skipped' | 'protected' | 'unmatched' | 'failed';
+  driver?: string;
+  source?: FillPlanItem['source'];
+  reason?: string;
+}
+
+export interface CtaState {
+  text: string;
+  disabled: boolean;
+}
+
+export interface ScanSnapshot {
+  pageId?: string;
+  url: string;
+  origin: string;
+  frameId?: number;
+  hasModal: boolean;
+  modalTitle?: string;
+  fields: FieldIR[];
+  ctas: CtaState[];
+}
+
+export interface ApplyRequest {
+  items: FillPlanItem[];
+  overwrite: boolean;
+  dryRun: boolean;
+  /**
+   * Signatures (in field order) of the scan the plan was built from. When present, the
+   * content script re-senses and refuses with `stale: true` if the page no longer matches.
+   */
+  expectSignatures?: string[];
+}

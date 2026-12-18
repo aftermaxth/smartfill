@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Performance Stress Fixture</title></head>
+<body style="font:13px system-ui">
+  <h3>Perf Stress (1200+ nodes, 60 shadow fields)</h3>
+  <div id="root"></div>
+  <script>
+    const root = document.getElementById('root');
+    for (let c = 0; c < 10; c++) {
+      const noise = document.createElement('div');
+      for (let k = 0; k < 100; k++) {
+        const sp = document.createElement('span');
+        sp.textContent = 'noise-' + c + '-' + k + ' ';
+        noise.appendChild(sp);
+      }
+      root.appendChild(noise);
+
+      const card = document.createElement('div');
+      const sr = card.attachShadow({ mode: 'open' });
+      let html = '';
+      for (let i = 0; i < 6; i++) {
+        html += `<label>Perf Field ${c * 6 + i} <input type="text"></label> `;
+      }
+      sr.innerHTML = html;
+      root.appendChild(card);
+    }
+  </script>
+</body>
+</html>

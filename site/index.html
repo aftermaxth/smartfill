@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartFill: job applications, filled in for you</title>
+<meta name="claude:search" content="Product site for SmartFill, a Chrome extension that fills in job applications from info you save once. Visitors play an interactive demo where a retro Windows 95 style side panel fills a sample application, drafts two AI answers for approval and leaves sensitive questions to the user. Also covers tricky form widgets, safety rules, privacy, screenshots and FAQ, like an app landing page.">
+<link rel="artifact-thumbnail" href="img/share.png">
+<meta name="description" content="SmartFill is a Chrome extension that fills in job applications from info you save once. It never submits, never fills sensitive questions, and you approve every AI answer.">
+<meta property="og:title" content="SmartFill: job applications, filled in for you">
+<meta property="og:description" content="Fills tricky dropdowns, dates and sliders. You approve every AI answer. Never submits.">
+<meta property="og:image" content="https://aftermaxth.github.io/smartfill/img/share.png">
+<meta property="og:url" content="https://aftermaxth.github.io/smartfill/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon32.png">
+<style>
+:root{color-scheme:light;--teal:#008080;--grey:#c0c0c0;--navy:#000080;--ink:#000;--ok:#2e9b5f;--warn:#e8b400;
+--out:inset -1px -1px #0a0a0a,inset 1px 1px #fff,inset -2px -2px #808080,inset 2px 2px #dfdfdf;
+--in:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #0a0a0a;
+--ui:Tahoma,Verdana,"Segoe UI",sans-serif;--web:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root[data-theme=dark],:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px;scroll-behavior:smooth}
+body{margin:0;background:var(--teal);color:var(--ink);font:16px/1.55 var(--ui);overflow-x:clip}
+a{color:var(--navy)}
+img{max-width:100%;display:block}
+h1,h2,h3{font-family:var(--ui);line-height:1.05;margin:0}
+h1{font-size:clamp(34px,4.2vw,48px)}
+h2{font-size:clamp(28px,3.6vw,40px);color:#fff;text-shadow:2px 2px 0 #004040}
+h3{font-size:19px;line-height:1.25}
+p{margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+section{padding:64px 0}
+.band-grey{background:var(--grey)}
+.band-grey h2{color:var(--ink);text-shadow:none}
+.band-navy{background:var(--navy);color:#fff}
+.sub{color:#fff;font-size:18px;max-width:62ch;margin:12px 0 28px}
+.band-grey .sub{color:#202020}
+
+/* Win95 parts */
+.win{background:var(--grey);box-shadow:var(--out);padding:3px}
+.tb{display:flex;align-items:center;gap:6px;min-height:24px;padding:2px 4px 2px 6px;background:linear-gradient(90deg,var(--navy),#1084d0);color:#fff;font:700 14px var(--ui)}
+.tb img{width:16px;height:16px;image-rendering:pixelated}
+.tb span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb i{width:16px;height:14px;background:var(--grey);box-shadow:var(--out);font:700 10px/14px var(--ui);color:#000;text-align:center;font-style:normal}
+.wb{padding:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;background:var(--grey);color:#000;border:0;box-shadow:var(--out);font:700 15px var(--ui);text-decoration:none;cursor:pointer}
+.btn:active,.btn[aria-pressed=true]{box-shadow:var(--in);transform:translate(1px,1px)}
+.btn:focus-visible{outline:1px dotted #000;outline-offset:-6px}
+.btn.big{font-size:17px;padding:10px 22px;outline:1px solid #000}
+.btn:disabled{color:#808080;text-shadow:1px 1px #fff;cursor:default}
+.small{font-size:13px;color:#303030}
+
+/* taskbar header */
+.bar{position:sticky;top:0;z-index:5;background:var(--grey);box-shadow:inset 0 1px #fff,0 1px 0 #808080,0 2px 0 #0a0a0a}
+.bar .wrap{display:flex;align-items:center;gap:10px;min-height:52px;flex-wrap:wrap;padding-block:4px}
+.start{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;min-height:36px;box-shadow:var(--out);font:700 15px var(--ui);color:#000;text-decoration:none}
+.start img{width:20px;height:20px;image-rendering:pixelated}
+.bar nav{display:flex;gap:2px;flex:1;flex-wrap:wrap}
+.bar nav a{padding:8px 10px;color:#000;text-decoration:none;font-size:14px}
+.bar nav a:hover,.bar nav a:focus-visible{box-shadow:var(--out)}
+.clock{margin-left:auto;padding:6px 10px;box-shadow:var(--in);font-size:13px}
+@media(max-width:720px){.bar nav{display:none}}
+
+/* hero */
+.hero{padding:40px 0 56px}
+.hero-grid{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1100px){.hero-grid{grid-template-columns:minmax(0,4fr) minmax(0,7fr);align-items:start}}
+.intro .wb{padding:24px}
+.lede{font-size:18px;margin:16px 0 22px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.facts{margin:22px 0 0;padding:12px 14px;box-shadow:var(--in);background:#fff;list-style:none;font-size:14px}
+.facts li{padding:3px 0 3px 22px;position:relative}
+.facts li::before{content:"";position:absolute;left:2px;top:8px;width:10px;height:6px;border:solid var(--ok);border-width:0 0 3px 3px;transform:rotate(-45deg)}
+
+/* demo */
+.demo{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.demo>.win{display:flex;flex-direction:column}
+@media(min-width:760px){.demo{grid-template-columns:minmax(0,1fr) 330px}.demo>.win{height:760px}.page,.pbody{flex:1;min-height:0}}
+@media(max-width:759px){.panel{order:-1}}
+.browser .addr{display:flex;gap:6px;align-items:center;padding:4px 6px;font-size:13px}
+.browser .addr b{font-weight:400;flex:1;background:#fff;box-shadow:var(--in);padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page{position:relative;overflow:auto;background:#f4f5f7;box-shadow:var(--in);font:15px/1.45 var(--web);color:#1d2433}
+@media(max-width:759px){.page{height:400px}}
+.page header{background:#1d2433;color:#fff;padding:12px 20px;font-size:14px}
+.card{background:#fff;margin:16px;border-radius:10px;padding:18px 20px;box-shadow:0 2px 10px #0001}
+.card h4{margin:0 0 12px;font-size:19px}
+.q{margin-bottom:14px}
+.q>label,.q .lab{display:block;font-weight:600;font-size:14px;margin-bottom:5px}
+.req::after{content:" *";color:#d33}
+.f{width:100%;font:15px var(--web);padding:9px 11px;border:1px solid #cfd4de;border-radius:7px;background:#fff;color:#1d2433;min-height:40px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.phone{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}
+.stepper{display:flex;gap:6px;align-items:center}
+.stepper span{width:34px;height:34px;border:1px solid #cfd4de;border-radius:7px;display:grid;place-items:center;font-weight:700}
+.stepper .f{width:64px;text-align:center}
+.seg{display:inline-flex;border:1px solid #cfd4de;border-radius:7px;overflow:hidden}
+.seg span{padding:8px 18px}
+.seg .on{background:#1d2433;color:#fff}
+.toggle{display:inline-block;width:44px;height:24px;border-radius:12px;background:#cfd4de;position:relative;vertical-align:middle}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.date{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr);gap:8px}
+.combo{position:relative}
+.menu{position:absolute;left:0;right:0;top:100%;z-index:2;margin-top:4px;background:#fff;border:1px solid #cfd4de;border-radius:7px;box-shadow:0 6px 18px #0002;padding:4px 0}
+.menu div{padding:7px 12px}
+.menu .hi{background:#e8eefc}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips em{font-style:normal;background:#e8eefc;border-radius:12px;padding:3px 10px;font-size:13px}
+textarea.f{min-height:84px;resize:vertical}
+.ok{outline:2px solid var(--ok);outline-offset:1px}
+.warn{outline:3px solid var(--warn);outline-offset:1px}
+.submit{background:#1d2433;color:#fff;border:0;border-radius:7px;padding:11px 20px;font:600 15px var(--web);cursor:pointer;min-height:44px}
+.sample{font-size:13px;color:#5a6478;margin:0 16px 16px}
+
+/* SmartFill panel mock */
+.panel{display:flex;flex-direction:column;font:13px/1.4 var(--ui);background:var(--grey)}
+.pbody{display:flex;flex-direction:column;gap:6px;padding:6px;overflow:auto}
+@media(max-width:759px){.pbody{height:auto;max-height:430px}}
+.hero-box{box-shadow:var(--out);padding:10px}
+.hero-box p{font-size:14px;margin:0 0 10px}
+.hero-box .btn{width:100%;font-size:15px;outline:1px solid #000}
+.hero-box .btn+.btn{margin-top:8px;outline:0;font-weight:400}
+.note{font-size:12px;color:#303030;margin-top:8px}
+.review{background:#fff;box-shadow:var(--in);padding:8px;margin-bottom:10px}
+.review label{display:block;font-weight:700;margin:4px 0 3px}
+.review textarea,.review input{width:100%;font:13px var(--ui);padding:4px 6px;border:0;box-shadow:var(--in);background:#fff;resize:vertical}
+.grp>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:5px 8px;box-shadow:var(--out);font-weight:700;cursor:pointer;min-height:32px}
+.grp>summary::-webkit-details-marker{display:none}
+.grp>summary::before{content:"\25B8";font-size:11px}
+.grp[open]>summary::before{content:"\25BE"}
+.grp>summary b{margin-left:auto;background:#fff;box-shadow:var(--in);padding:0 8px;font-size:12px}
+.rows{background:#808080;padding:4px;display:grid;gap:4px}
+.rows p{margin:0;color:#fff;font-size:12px;padding:2px 2px 4px}
+.r{display:flex;gap:6px;align-items:baseline;background:var(--grey);box-shadow:var(--out);padding:6px 8px;cursor:pointer}
+.r::before{content:"";flex:none;width:8px;height:8px;background:#1f6fd0;box-shadow:inset -1px -1px #00000060}
+.r.left::before{background:#f08c00}.r.yours::before{background:var(--warn)}.r.done::before{background:var(--ok)}
+.r span{flex:1}
+.r code{font:11px Consolas,monospace;text-align:right;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status{box-shadow:var(--in);padding:4px 8px;font-weight:700;min-height:26px;color:#006000}
+
+/* how it works */
+.steps3{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.steps3 .wb{display:grid;gap:12px}
+.mini{background:#fff;box-shadow:var(--in);padding:12px;min-height:118px;display:grid;gap:8px;align-content:center;font-size:14px}
+.mini .f{min-height:34px;padding:6px 9px;font-size:14px}
+
+/* widgets */
+.widgets{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.w{background:#fff;padding:16px;box-shadow:var(--out);font-family:var(--web);color:#1d2433}
+.w .lab{font-weight:600;font-size:14px;margin-bottom:8px;display:block}
+.w p{font:13px/1.45 var(--ui);color:#303030;margin:10px 0 0}
+.slider{display:flex;align-items:center;gap:10px;font-size:14px}
+.slider i{flex:1;height:6px;border-radius:3px;background:linear-gradient(90deg,#1f6fd0 47%,#cfd4de 47%);position:relative}
+.slider i::after{content:"";position:absolute;left:calc(47% - 9px);top:-6px;width:18px;height:18px;border-radius:50%;background:#1f6fd0}
+
+/* rules */
+.rules{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.big{font-size:clamp(24px,3vw,32px);font-weight:700;line-height:1.15;margin-bottom:10px}
+.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tags span{background:#fff;outline:3px solid var(--warn);padding:4px 10px;font-size:14px}
+
+/* gallery */
+.gal{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 4px 14px}
+.gal figure{flex:0 0 min(92%,860px);scroll-snap-align:center;margin:0}
+.gal figure img{box-shadow:var(--in);background:#fff;padding:2px}
+.gal figcaption{color:#fff;margin-top:10px;font-size:15px}
+.galnav{display:flex;gap:10px;margin-top:6px}
+
+/* privacy + faq */
+.priv{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.priv .wb p:last-child{margin:0}
+.faq{display:grid;gap:10px;max-width:880px}
+.faq details{background:var(--grey);box-shadow:var(--out)}
+.faq summary{padding:12px 16px;font-weight:700;cursor:pointer;min-height:44px}
+.faq details p{padding:0 16px 14px;margin:0}
+
+footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
+.foot{display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+.foot nav{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
+.foot nav a{padding:10px 0}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="start" href="#top"><img src="img/icon32.png" alt="">SmartFill</a>
+    <nav aria-label="Sections">
+      <a href="#demo">Demo</a><a href="#how">How it works</a><a href="#widgets">Tricky forms</a><a href="#rules">Safety</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a><a href="try.html">Practice form</a>
+    </nav>
+    <span class="clock" id="clock" aria-hidden="true"></span>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="win intro">
+      <div class="tb"><img src="img/icon32.png" alt=""><span>Welcome to SmartFill</span><i>?</i><i>×</i></div>
+      <div class="wb">
+        <h1>Job applications, filled in for you.</h1>
+        <p class="lede">Type your info once. SmartFill finds the questions on an application, fills the ones it knows and checks every answer stuck. You press Submit. SmartFill never does.</p>
+        <div class="cta">
+          <a class="btn big store-link" href="#install">Add to Chrome</a>
+          <a class="btn" href="#demo" id="play-top">Play the demo</a>
+        </div>
+        <p class="small store-note">Free Chrome extension. Coming soon to the Chrome Web Store.</p>
+        <ul class="facts">
+          <li>Handles dropdowns that load as you type, split dates, sliders and toggles</li>
+          <li>Never fills gender, race, veteran, disability or sign-off questions</li>
+          <li>AI is optional, and you approve every AI answer before it's filled</li>
+          <li>Your info stays in Chrome on your computer</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="demo" id="demo" aria-label="Interactive demo">
+      <div class="win browser">
+        <div class="tb"><span>Acme Robotics: Senior Software Engineer</span><i>_</i><i>□</i><i>×</i></div>
+        <div class="addr">Address <b>https://careers.example.com/apply</b></div>
+        <div class="page" id="page">
+          <header><b>Acme Robotics</b> · Senior Software Engineer · Hoboken, NJ</header>
+          <div class="card">
+            <h4>Your details</h4>
+            <div class="row2">
+              <div class="q"><label class="req" for="d-first">First name</label><input class="f" id="d-first" autocomplete="off"></div>
+              <div class="q"><label class="req" for="d-last">Last name</label><input class="f" id="d-last" autocomplete="off"></div>
+            </div>
+            <div class="q"><label class="req" for="d-email">Email</label><input class="f" id="d-email" autocomplete="off"></div>
+            <div class="q"><span class="lab req">Phone</span><div class="phone"><div class="f">+1 ▾</div><input class="f" id="d-phone" placeholder="(555) 555-5555" aria-label="Phone" autocomplete="off"></div></div>
+            <div class="q"><label class="req" for="d-city">Location (city)</label><input class="f" id="d-city" placeholder="Start typing a city…" autocomplete="off"></div>
+            <div class="q"><label for="d-li">LinkedIn profile</label><input class="f" id="d-li" placeholder="https://" autocomplete="off"></div>
+          </div>
+          <div class="card">
+            <h4>Experience &amp; questions</h4>
+            <div class="q"><span class="lab req">Years of professional experience</span><div class="stepper" id="d-years"><span>−</span><input class="f" value="0" aria-label="Years" readonly><span>+</span></div></div>
+            <div class="q"><span class="lab req">Are you legally authorized to work in the United States?</span><div class="seg" id="d-auth"><span>Yes</span><span>No</span></div></div>
+            <div class="q"><span class="lab">Will you now or in the future require visa sponsorship?</span> <span class="toggle" id="d-visa" role="switch" aria-checked="false" aria-label="Visa sponsorship"></span></div>
+            <div class="q"><span class="lab req">Earliest start date</span><div class="date" id="d-date"><select class="f" aria-label="Month"><option>Month</option><option>January</option></select><select class="f" aria-label="Day"><option>Day</option><option>18</option></select><select class="f" aria-label="Year"><option>Year</option><option>2027</option></select></div></div>
+            <div class="q combo"><span class="lab req">How did you hear about this job?</span><div class="f" id="d-src">Select…</div></div>
+            <div class="q"><span class="lab">Skills (press Enter after each)</span><div class="f chips" id="d-skills"></div></div>
+            <div class="q"><label class="req" for="d-why">Why do you want to work at Acme Robotics?</label><textarea class="f" id="d-why"></textarea></div>
+          </div>
+          <div class="card">
+            <h4>Voluntary self-identification</h4>
+            <div class="q"><label for="d-gender">Gender</label><select class="f" id="d-gender"><option>Select…</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>I prefer not to say</option></select></div>
+            <div class="q"><label><input type="checkbox" id="d-cert"> I certify that the information in this application is true and complete.</label></div>
+            <button class="submit" type="button" id="d-submit">Submit application</button>
+          </div>
+          <p class="sample">Sample application and profile. Acme Robotics and Sam Rivera are made up.</p>
+        </div>
+      </div>
+
+      <div class="win panel">
+        <div class="tb"><img src="img/icon32.png" alt=""><span>SmartFill <small style="font-weight:400">careers.example.com</small></span><i>×</i></div>
+        <div class="pbody" id="pbody"></div>
+        <div class="status" id="status" role="status" aria-live="polite">Found 15 questions.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band-grey" id="how">
+  <div class="wrap">
+    <h2>Three steps, then you press Submit</h2>
+    <p class="sub">SmartFill sits in Chrome's side panel next to the application, so it stays open while you move through every page of the form.</p>
+    <div class="steps3">
+      <div class="win"><div class="tb"><span>My info</span></div><div class="wb">
+        <div class="mini"><div class="row2"><input class="f" value="Sam" aria-label="First name example" readonly><input class="f" value="Rivera" aria-label="Last name example" readonly></div><input class="f" value="Senior Software Engineer" aria-label="Job title example" readonly></div>
+        <h3>Save your info once</h3><p>Name, contact details, work history and your usual answers. It stays in Chrome on your computer.</p>
+      </div></div>
+      <div class="win"><div class="tb"><span>On the application</span></div><div class="wb">
+        <div class="mini"><p style="margin:0"><b>11 answers</b> ready from your info.</p><span class="btn" style="outline:1px solid #000">Fill 11 answers</span></div>
+        <h3>Press Fill</h3><p>SmartFill finds the questions by itself, fills what it knows and reads each field back to make sure the answer stuck.</p>
+      </div></div>
+      <div class="win"><div class="tb"><span>What's left</span></div><div class="wb">
+        <div class="mini"><input class="f" placeholder="Type your answer and press Enter" aria-label="Answer example" readonly><span class="f warn" style="display:block">Gender</span></div>
+        <h3>Answer what's left</h3><p>New questions you answer once are remembered for next time. Sensitive questions always stay yours.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section id="widgets">
+  <div class="wrap">
+    <h2>Built for the forms that break autofill</h2>
+    <p class="sub">Careers sites are full of custom widgets that ignore Chrome's own autofill. SmartFill drives each one the way a person would, then checks the result.</p>
+    <div class="widgets" id="wlist"></div>
+  </div>
+</section>
+
+<section class="band-grey" id="rules">
+  <div class="wrap">
+    <h2>You stay in charge</h2>
+    <p class="sub">Three rules SmartFill never breaks.</p>
+    <div class="rules">
+      <div class="win"><div class="tb"><span>Rule 1</span></div><div class="wb">
+        <p class="big">It never presses Submit.</p><p>SmartFill fills and checks. Reviewing the page and sending it is always your click.</p>
+      </div></div>
+      <div class="win"><div class="tb"><span>Rule 2</span></div><div class="wb">
+        <p class="big">Sensitive questions are yours.</p><p>These are never filled, never sent to AI, only pointed out so you can answer them yourself:</p>
+        <div class="tags"><span>Gender</span><span>Race / ethnicity</span><span>Veteran status</span><span>Disability</span><span>Consent</span><span>Signatures</span><span>"I certify…"</span><span>Passwords</span><span>Government IDs</span><span>Payment details</span></div>
+      </div></div>
+      <div class="win"><div class="tb"><span>Rule 3</span></div><div class="wb">
+        <p class="big">You approve every AI answer.</p><p>AI is optional. When it drafts an answer, you see it first, can edit it or clear it, and nothing reaches the page until you press Fill.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section id="ai">
+  <div class="wrap">
+    <h2>AI helps only when you ask</h2>
+    <p class="sub">For questions your info doesn't cover, like "Why do you want to work here?", pick the AI you already use.</p>
+    <div class="rules">
+      <div class="win"><div class="tb"><span>Your own Gemini key</span></div><div class="wb">
+        <p>Add a free Google Gemini API key and SmartFill drafts the missing answers in the panel. It asks before the first use, and never sends your contact details or sensitive questions.</p>
+      </div></div>
+      <div class="win"><div class="tb"><span>Any chat AI</span></div><div class="wb">
+        <p>"Ask a chat AI" copies the open questions for ChatGPT, Claude or Gemini. Paste the reply back into the panel, check the answers, then fill.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band-navy" id="shots">
+  <div class="wrap">
+    <h2>The real thing</h2>
+    <p class="sub">Screenshots of SmartFill 3.2 on a practice application.</p>
+    <div class="gal" id="gal" tabindex="0" aria-label="Screenshots, use left and right arrow keys">
+      <figure><img src="img/screenshot-1-ready.png" alt="SmartFill side panel showing 11 answers ready to fill next to a job application" width="1280" height="800" loading="lazy"><figcaption>SmartFill finds the questions and shows what it can fill.</figcaption></figure>
+      <figure><img src="img/screenshot-2-check-ai.png" alt="Panel asking the user to check two AI-drafted answers before filling" width="1280" height="800" loading="lazy"><figcaption>AI drafts wait for your check. Nothing is on the page yet.</figcaption></figure>
+      <figure><img src="img/screenshot-3-filled.png" alt="Every answer on the page outlined in green, with the panel's list of 13 filled answers" width="1280" height="800" loading="lazy"><figcaption>Filled and checked. Press Next and SmartFill picks up the next step.</figcaption></figure>
+      <figure><img src="img/screenshot-4-yours.png" alt="Panel listing four sensitive questions left for the user, outlined in yellow on the page" width="1280" height="800" loading="lazy"><figcaption>Sensitive questions stay yours, outlined in yellow.</figcaption></figure>
+      <figure><img src="img/screenshot-5-my-info.png" alt="My info form in the panel with name, contact and work details" width="1280" height="800" loading="lazy"><figcaption>My info: type it once, use it on every application.</figcaption></figure>
+    </div>
+    <div class="galnav"><button class="btn" id="prev" type="button">◀ Previous</button><button class="btn" id="next" type="button">Next ▶</button></div>
+  </div>
+</section>
+
+<section class="band-grey" id="privacy">
+  <div class="wrap">
+    <h2>Private by design</h2>
+    <p class="sub">No account, no tracking, no ads and no SmartFill servers.</p>
+    <div class="priv">
+      <div class="win"><div class="tb"><span>Stays on your computer</span></div><div class="wb"><p>My info, saved answers and settings live in Chrome's extension storage on this device. They aren't encrypted yet, so anyone who can use your computer account can read them.</p></div></div>
+      <div class="win"><div class="tb"><span>Leaves only when you ask</span></div><div class="wb"><p>Question texts go to AI only when you press the AI button, and only to the AI you chose. Your email, phone and sensitive questions are never included.</p></div></div>
+      <div class="win"><div class="tb"><span>The details</span></div><div class="wb"><p>Every case is spelled out in the <a href="privacy.html">privacy policy</a>: what's stored, what each AI option sees, and why each permission is needed.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <p class="sub">The short answers.</p>
+    <div class="faq">
+      <details><summary>Does SmartFill submit applications for me?</summary><p>No, never. It fills and checks fields. You review the page and press Submit yourself.</p></details>
+      <details><summary>Do I need an AI key?</summary><p>No. SmartFill fills from your saved info without any AI. AI only drafts answers to questions your info doesn't cover, and only if you set it up.</p></details>
+      <details><summary>What about multi-page applications?</summary><p>Press Next on the page and SmartFill picks up the new questions by itself. The panel stays open beside the form the whole time.</p></details>
+      <details><summary>Will it answer demographic or legal questions?</summary><p>No. Gender, race, veteran status, disability, consent, signatures and "I certify" boxes are left for you. SmartFill lists them so you don't miss any.</p></details>
+      <details><summary>Why does it ask to read and change data on all websites?</summary><p>Job applications live on thousands of different company and hiring sites, so SmartFill can't list them in advance. It reads forms inside your browser and changes them only when you ask it to fill.</p></details>
+      <details><summary>Where can I try it safely?</summary><p>On the <a href="try.html">practice application</a>: a made-up company with the tricky widgets real sites use. Nothing you type leaves the page.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="band-navy" id="install">
+  <div class="wrap">
+    <h2>Get SmartFill</h2>
+    <p class="sub store-note2">SmartFill is coming soon to the Chrome Web Store. This button will take you there once it's live.</p>
+    <div class="cta"><a class="btn big store-link" href="#install">Add to Chrome</a><a class="btn" href="try.html">Try the practice application</a></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <a class="start" href="#top"><img src="img/icon32.png" alt="">SmartFill</a>
+    <nav aria-label="Footer"><a href="privacy.html">Privacy policy</a><a href="try.html">Practice application</a><a href="#demo">Demo</a></nav>
+    <p class="small" style="margin:0">SmartFill is not affiliated with any employer or hiring platform.</p>
+  </div>
+</footer>
+
+<script>
+{
+  // Paste the Chrome Web Store link here once the listing is live.
+  const STORE_URL = '';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  if (STORE_URL) {
+    $$('.store-link').forEach((a) => (a.href = STORE_URL));
+    $$('.store-note').forEach((p) => (p.textContent = 'Free Chrome extension. No account needed.'));
+    $$('.store-note2').forEach((p) => (p.textContent = 'Free from the Chrome Web Store. Works in Chrome 120 and later.'));
+  }
+
+  const clock = $('#clock');
+  const tick = () => (clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  tick();
+  setInterval(tick, 20000);
+
+  /* ---------- tricky widgets, shown filled ---------- */
+  const widgets = [
+    ['Dropdowns that load as you type', '<div class="f ok">LinkedIn ▾</div>', 'Opens the menu, waits for the options and picks the right one.'],
+    ['Dates split in three', '<div class="date"><div class="f ok">January</div><div class="f ok">18</div><div class="f ok">2027</div></div>', 'One start date from your info, split into month, day and year.'],
+    ['Sliders and steppers', '<div class="slider ok" style="padding:6px"><i></i>$120,000</div>', 'Moves the control until the value matches your answer.'],
+    ['Yes / No buttons and toggles', '<div class="seg ok"><span class="on">Yes</span><span>No</span></div> <span class="toggle ok"></span>', 'Clicks the right choice, and leaves a toggle off when the answer is no.'],
+    ['Phone boxes that reformat', '<div class="phone"><div class="f">+1 ▾</div><div class="f ok">(201) 555-0123</div></div>', 'Types the number the way the box expects, then reads it back.'],
+    ['Tag inputs', '<div class="f chips ok"><em>Python</em><em>C++</em><em>ROS</em></div>', 'Enters each item and presses Enter after it, like a person.'],
+  ];
+  $('#wlist').innerHTML = widgets
+    .map(([t, html, p]) => `<div class="w"><span class="lab">${t}</span>${html}<p>${p}</p></div>`)
+    .join('');
+
+  /* ---------- gallery ---------- */
+  const gal = $('#gal');
+  const figs = $$('figure', gal);
+  const current = () => {
+    const mid = gal.scrollLeft + gal.clientWidth / 2;
+    let best = 0;
+    figs.forEach((f, i) => {
+      if (Math.abs(f.offsetLeft + f.offsetWidth / 2 - mid) < Math.abs(figs[best].offsetLeft + figs[best].offsetWidth / 2 - mid)) best = i;
+    });
+    return best;
+  };
+  const go = (d) => {
+    const i = Math.max(0, Math.min(figs.length - 1, current() + d));
+    gal.scrollTo({ left: figs[i].offsetLeft - (gal.clientWidth - figs[i].offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+  };
+  $('#prev').addEventListener('click', () => go(-1));
+  $('#next').addEventListener('click', () => go(1));
+  gal.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+  });
+
+  /* ---------- the demo ---------- */
+  const page = $('#page');
+  const body = $('#pbody');
+  const status = $('#status');
+  const wait = (ms) => new Promise((r) => setTimeout(r, fast || reduce ? 0 : ms));
+  let fast = false;
+  let phase = 'ready';
+  let busy = false;
+  let filled = 0;
+
+  // Each row: panel title, shown value, and how to put it on the page.
+  const ready = [
+    ['First name', 'Sam', () => type('#d-first', 'Sam')],
+    ['Last name', 'Rivera', () => type('#d-last', 'Rivera')],
+    ['Email', 'sam.rivera@example.com', () => type('#d-email', 'sam.rivera@example.com')],
+    ['Phone', '(201) 555-0123', () => type('#d-phone', '(201) 555-0123')],
+    ['Location (city)', 'Hoboken, NJ', () => type('#d-city', 'Hoboken, NJ')],
+    ['LinkedIn profile', 'https://example.com/in/sam-rivera', () => type('#d-li', 'https://example.com/in/sam-rivera')],
+    ['Years of professional experience', '7', stepTo7],
+    ['Authorized to work in the United States?', 'Yes', () => { $('#d-auth span').classList.add('on'); mark('#d-auth'); }],
+    ['Require visa sponsorship?', 'No', () => mark('#d-visa')],
+    ['Earliest start date', 'January 18, 2027', pickDate],
+    ['How did you hear about this job?', 'LinkedIn', pickSource],
+  ];
+  const ai = [
+    ['Skills (press Enter after each)', 'Python, C++, ROS, motion planning'],
+    ['Why do you want to work at Acme Robotics?', "I've spent seven years making industrial software dependable, and Acme's warehouse robots are where that matters most."],
+  ];
+  const yours = [['Gender', '#d-gender'], ['I certify that the information in this application is true and complete.', '#d-cert']];
+  let drafts = ai.map((a) => a[1]);
+  let aiDone = [];
+
+  function mark(sel, cls = 'ok') {
+    const el = $(sel);
+    el.classList.add(cls);
+    if (!fast) page.scrollTo({ top: Math.max(0, el.offsetTop - 120), behavior: reduce ? 'auto' : 'smooth' });
+  }
+  async function type(sel, text) {
+    const el = $(sel);
+    mark(sel);
+    if (fast || reduce) { el.value = text; return; }
+    el.value = '';
+    for (const ch of text) { el.value += ch; await wait(text.length > 20 ? 8 : 22); }
+  }
+  async function stepTo7() {
+    const box = $('#d-years input');
+    mark('#d-years');
+    for (let n = 1; n <= 7; n++) { box.value = n; await wait(60); }
+  }
+  async function pickDate() {
+    mark('#d-date');
+    for (const s of $$('#d-date select')) { s.selectedIndex = 1; s.classList.add('ok'); await wait(150); }
+  }
+  async function pickSource() {
+    const box = $('#d-src');
+    mark('#d-src');
+    const menu = document.createElement('div');
+    menu.className = 'menu';
+    box.after(menu);
+    menu.textContent = 'Loading…';
+    await wait(450);
+    menu.innerHTML = ['Company website', 'LinkedIn', 'Referral', 'Job board', 'Other'].map((o) => `<div>${o}</div>`).join('');
+    await wait(250);
+    menu.children[1].className = 'hi';
+    await wait(350);
+    menu.remove();
+    box.textContent = 'LinkedIn';
+  }
+  async function fillAi(values) {
+    const [skills, why] = values;
+    if (skills) {
+      const box = $('#d-skills');
+      mark('#d-skills');
+      box.innerHTML = '';
+      for (const s of skills.split(',').map((x) => x.trim()).filter(Boolean)) {
+        const em = document.createElement('em');
+        em.textContent = s;
+        box.append(em);
+        await wait(140);
+      }
+    }
+    if (why) await type('#d-why', why);
+  }
+
+  function row(cls, title, value, target) {
+    return `<div class="r ${cls}"${target ? ` data-go="${target}"` : ''}><span>${esc(title)}</span>${value ? `<code>${esc(value)}</code>` : ''}</div>`;
+  }
+  function group(name, count, inner, open = true, hint = '') {
+    if (!count) return '';
+    return `<details class="grp"${open ? ' open' : ''}><summary>${name}<b>${count}</b></summary><div class="rows">${hint ? `<p>${hint}</p>` : ''}${inner}</div></details>`;
+  }
+
+  function render() {
+    const leftAi = ai.filter((_, i) => !aiDone[i]);
+    let hero = '';
+    if (phase === 'ready') {
+      hero = `<p><b>11 answers</b> ready from your info. AI can draft the other 2 for you to check.</p><button class="btn" data-act="fill">Fill 11 answers</button>`;
+    } else if (phase === 'filling') {
+      hero = `<p>Filling and checking each answer…</p><button class="btn" disabled>Filling ${filled} of 11</button>`;
+    } else if (phase === 'filled') {
+      hero = `<p><b>11 filled and checked.</b> 2 questions need words your info doesn't have.</p><button class="btn" data-act="ask">Draft 2 with AI</button>`;
+    } else if (phase === 'thinking') {
+      hero = `<p>Asking AI about 2 questions. Your contact details and sensitive questions are not sent.</p><button class="btn" disabled>Drafting…</button>`;
+    } else if (phase === 'review') {
+      hero = `<p><b>Check before filling.</b> Suggested by AI (sample answers). Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
+        <div class="review">${ai.map(([t], i) => `<label for="rv-${i}">${esc(t)}</label>${i ? `<textarea id="rv-${i}" rows="4">${esc(drafts[i])}</textarea>` : `<input id="rv-${i}" value="${esc(drafts[i])}">`}`).join('')}</div>
+        <button class="btn" data-act="approve">Fill these 2 answers</button><button class="btn" data-act="discard">Discard</button>`;
+    } else if (phase === 'aifill') {
+      hero = `<p>Filling your approved answers…</p><button class="btn" disabled>Filling</button>`;
+    } else if (phase === 'done') {
+      hero = `<p><b>2 questions</b> left for you below: they're the kind SmartFill never answers. Check the page, then press Submit yourself.</p><button class="btn" data-act="replay">Replay the demo</button>`;
+    }
+    hero += `<p class="note">SmartFill never submits. You review and press Submit.</p>`;
+
+    const pending = phase === 'ready' || phase === 'filling';
+    const readyRows = ready.map(([t, v], i) => (pending && i >= filled ? row('', t, v) : '')).join('');
+    const doneRows =
+      ready.map(([t, v], i) => (i < filled ? row('done', t, v) : '')).join('') +
+      ai.map(([t], i) => (aiDone[i] ? row('done', t, aiDone[i]) : '')).join('');
+    const leftRows = leftAi.map(([t]) => row('left', t, phase === 'review' ? 'to check' : '')).join('');
+    const yourRows = yours.map(([t, sel]) => row('yours', t, '', sel)).join('');
+    const doneCount = filled + aiDone.filter(Boolean).length;
+
+    body.innerHTML =
+      `<div class="hero-box">${hero}</div>` +
+      group('Left for you', leftAi.length, leftRows, true, 'AI can draft these, or type your own answer.') +
+      group('Ready to fill', pending ? 11 - filled : 0, readyRows) +
+      group('Only you can answer', yours.length, yourRows, true, 'Demographic and sign-off questions. Click one to find it on the page.') +
+      group('Filled', doneCount, doneRows, phase === 'done');
+  }
+
+  async function run(act) {
+    if (busy) return;
+    busy = true;
+    try {
+      if (act === 'fill') {
+        phase = 'filling';
+        for (filled = 0; filled < ready.length; ) {
+          render();
+          await ready[filled][2]();
+          filled++;
+          await wait(90);
+        }
+        phase = 'filled';
+        status.textContent = 'Filled 11 answers. Each one checked.';
+      } else if (act === 'ask') {
+        phase = 'thinking';
+        render();
+        await wait(1100);
+        phase = 'review';
+        status.textContent = 'AI drafted 2 answers. Check them above, then fill.';
+      } else if (act === 'approve') {
+        drafts = ai.map((_, i) => ($('#rv-' + i)?.value ?? drafts[i]).trim());
+        phase = 'aifill';
+        render();
+        await fillAi(drafts);
+        aiDone = drafts.map((d) => d || '');
+        phase = 'done';
+        yours.forEach(([, sel]) => $(sel).classList.add('warn'));
+        if (!fast) page.scrollTo({ top: page.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+        status.textContent = 'Found 2 questions only you can answer.';
+      } else if (act === 'discard') {
+        phase = 'filled';
+        status.textContent = 'Discarded. Type your own answers, or ask again.';
+      } else if (act === 'replay') {
+        reset();
+        page.scrollTo({ top: 0 });
+      }
+    } finally {
+      busy = false;
+      render();
+      save();
+    }
+  }
+
+  function reset() {
+    phase = 'ready';
+    filled = 0;
+    aiDone = [];
+    drafts = ai.map((a) => a[1]);
+    $$('.ok,.warn', page).forEach((el) => el.classList.remove('ok', 'warn'));
+    $$('input.f,textarea', page).forEach((el) => (el.value = ''));
+    $('#d-years input').value = '0';
+    $$('#d-date select').forEach((s) => (s.selectedIndex = 0));
+    $('#d-auth span').classList.remove('on');
+    $('#d-src').textContent = 'Select…';
+    $('#d-skills').innerHTML = '';
+    $('#d-gender').selectedIndex = 0;
+    $('#d-cert').checked = false;
+    status.textContent = 'Found 15 questions.';
+  }
+
+  body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (b) return void run(b.dataset.act);
+    const r = e.target.closest('[data-go]');
+    if (r) {
+      const el = $(r.dataset.go);
+      page.scrollTo({ top: Math.max(0, el.closest('.q').offsetTop - 60), behavior: reduce ? 'auto' : 'smooth' });
+      el.focus({ preventScroll: true });
+    }
+  });
+  $('#d-submit').addEventListener('click', () => {
+    status.textContent = 'You press Submit, never SmartFill. (This one is a demo.)';
+  });
+  $('#play-top').addEventListener('click', () => {
+    if (phase === 'ready') setTimeout(() => run('fill'), reduce ? 0 : 500);
+  });
+
+  // Keep the demo where the viewer left it if the page reloads for a new version.
+  const steps = ['ready', 'filled', 'review', 'done'];
+  function save() {
+    window.claude?.hot?.snapshot?.(() => ({ phase: steps.includes(phase) ? phase : 'ready' }));
+  }
+  async function start(data) {
+    const target = steps.indexOf(data?.phase ?? 'ready');
+    render();
+    if (target < 1) return save();
+    fast = true;
+    await run('fill');
+    if (target >= 2) await run('ask');
+    if (target >= 3) await run('approve');
+    fast = false;
+    page.scrollTo({ top: 0 });
+  }
+  window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

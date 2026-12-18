@@ -1,0 +1,30 @@
+# Template for the public repo (inert until pushed to GitHub and set up on npmjs.com).
+# Publishes chat-link with npm Trusted Publishing (OIDC): no long-lived npm token, and npm adds
+# a signed provenance statement automatically. Configure the trusted publisher for this
+# repository + workflow file on npmjs.com first. Before enabling, pin each action to a commit SHA.
+name: Publish chat-link
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write # OIDC for npm Trusted Publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chat-link
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest # Trusted Publishing needs a recent npm CLI
+      - run: npm ci # zero dependencies: fails if the lockfile and package.json disagree
+      - run: npm run check
+      - run: npm publish --access public

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Cross-Origin Iframe Parent</title></head>
+<body style="font:14px system-ui;margin:20px">
+  <h3>Parent Frame (Origin A)</h3>
+  <label>First name <input id="parent-fn" type="text"></label>
+  <h4>Same-Origin Iframe</h4>
+  <iframe id="same-f" src="/cross-frame-child.html?kind=same" style="width:100%;height:110px"></iframe>
+  <h4>Cross-Origin Iframe</h4>
+  <iframe id="cross-f" src="__ORIGIN_B__/cross-frame-child.html?kind=cross" style="width:100%;height:130px"></iframe>
+</body>
+</html>

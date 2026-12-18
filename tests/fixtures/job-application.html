@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Acme Robotics - Senior Software Engineer - Apply</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #1d2433; }
+  header { background: #1d2433; color: #fff; padding: 16px 32px; }
+  main { max-width: 720px; margin: 24px auto; background: #fff; border-radius: 10px; padding: 28px 32px; box-shadow: 0 2px 10px #0001; }
+  .steps { display: flex; gap: 8px; margin-bottom: 20px; font-size: 13px; color: #8a93a6; }
+  .steps b { color: #1d2433; }
+  .q { margin: 18px 0; position: relative; }
+  .q > .t { font-weight: 600; margin-bottom: 6px; }
+  .req::after { content: " *"; color: #c0392b; }
+  input[type=text], input[type=email], input[type=tel], input:not([type]), textarea, select {
+    font: inherit; padding: 10px 12px; border: 1px solid #c9ced8; border-radius: 6px; width: 100%; background: #fff;
+  }
+  /* 1. floating label: the visible label is a span *after* the input, no for= or aria */
+  .float { position: relative; }
+  .float input { padding-top: 18px; }
+  .float .fl { position: absolute; left: 12px; top: 4px; font-size: 11px; color: #6b7385; pointer-events: none; }
+  /* phone group */
+  .phone { display: flex; gap: 8px; }
+  .cc { flex: 0 0 120px; padding: 10px; border: 1px solid #c9ced8; border-radius: 6px; background: #fff; text-align: left; cursor: pointer; font: inherit; }
+  .pop { position: absolute; z-index: 50; background: #fff; border: 1px solid #c9ced8; border-radius: 6px; box-shadow: 0 6px 20px #0002; padding: 4px 0; min-width: 260px; }
+  .pop [role=option], .pop .sugg { padding: 7px 12px; cursor: pointer; }
+  .pop [role=option]:hover, .pop .sugg:hover { background: #eef2ff; }
+  /* react-select clone */
+  .select__control { display: flex; align-items: center; min-height: 42px; border: 1px solid #c9ced8; border-radius: 6px; padding: 0 10px; cursor: text; position: relative; }
+  .select__placeholder { color: #8a93a6; position: absolute; }
+  .select__single-value { position: absolute; }
+  .select__input { border: 0 !important; padding: 0 !important; width: 2px !important; outline: none; background: transparent !important; }
+  .select__menu { position: absolute; left: 0; right: 0; top: 46px; background: #fff; border: 1px solid #c9ced8; border-radius: 6px; z-index: 40; box-shadow: 0 6px 20px #0002; }
+  .select__option { padding: 8px 12px; cursor: default; }
+  .select__option--is-focused { background: #eef2ff; }
+  /* segmented */
+  .seg { display: inline-flex; border: 1px solid #c9ced8; border-radius: 6px; overflow: hidden; }
+  .seg button { font: inherit; border: 0; padding: 8px 22px; background: #fff; cursor: pointer; }
+  .seg button[aria-checked=true] { background: #1d2433; color: #fff; }
+  /* switch */
+  .switch { width: 44px; height: 24px; border-radius: 12px; background: #c9ced8; border: 0; position: relative; cursor: pointer; vertical-align: middle; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch[aria-checked=true] { background: #2f7d4f; }
+  .switch[aria-checked=true]::after { left: 23px; }
+  .date3 { display: flex; gap: 8px; }
+  .date3 select { width: auto; }
+  .stepper { display: inline-flex; align-items: center; gap: 6px; }
+  .stepper button { width: 34px; height: 34px; font-size: 18px; border: 1px solid #c9ced8; background: #fff; border-radius: 6px; cursor: pointer; }
+  .stepper input { width: 64px; text-align: center; }
+  .rte { border: 1px solid #c9ced8; border-radius: 6px; }
+  .rte .tb { border-bottom: 1px solid #e4e7ec; padding: 4px; display: flex; gap: 4px; }
+  .rte .tb button { border: 0; background: #f4f5f7; border-radius: 4px; width: 28px; height: 26px; cursor: pointer; }
+  .rte [contenteditable] { min-height: 90px; padding: 10px 12px; outline: none; }
+  .drop { border: 2px dashed #c9ced8; border-radius: 8px; padding: 18px; text-align: center; color: #6b7385; position: relative; }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid #c9ced8; border-radius: 6px; padding: 6px; }
+  .tags .chip { background: #eef2ff; border-radius: 12px; padding: 2px 10px; font-size: 13px; }
+  .tags input { border: 0 !important; flex: 1; min-width: 120px; padding: 4px !important; outline: none; }
+  .nav { display: flex; justify-content: space-between; margin-top: 28px; }
+  .nav button { font: inherit; padding: 10px 22px; border-radius: 6px; border: 1px solid #1d2433; background: #1d2433; color: #fff; cursor: pointer; }
+  .nav button.back { background: #fff; color: #1d2433; }
+  .err { color: #c0392b; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><b>Acme Robotics</b> &nbsp;·&nbsp; Senior Software Engineer &nbsp;·&nbsp; Hoboken, NJ</header>
+<main>
+  <div class="steps"><span id="s1l"><b>1. Your details</b></span> › <span id="s2l">2. Experience</span> › <span id="s3l">3. Self-identification</span></div>
+  <form id="app" novalidate onsubmit="event.preventDefault(); window.__submitted = (window.__submitted||0)+1;">
+
+  <!-- ====================== STEP 1 ====================== -->
+  <section id="step1" data-step="1">
+    <h2>Your details</h2>
+
+    <div class="q float">
+      <input id="fn" type="text" placeholder=" " autocomplete="off">
+      <span class="fl">First name</span>
+    </div>
+
+    <div class="q" data-automation-id="legalNameSection_lastName">
+      <div class="t req" id="l-ln">Last Name</div>
+      <input aria-labelledby="l-ln" aria-required="true" name="legalNameSection_lastName">
+    </div>
+
+    <div class="q">
+      <label class="t req" for="em">Email</label>
+      <input id="em" type="email">
+    </div>
+
+    <div class="q">
+      <div class="t req" id="l-ph">Phone</div>
+      <div class="phone">
+        <button type="button" class="cc" id="cc" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Country code">+1 ▾</button>
+        <input id="ph" type="tel" aria-labelledby="l-ph" placeholder="(555) 555-5555">
+      </div>
+    </div>
+
+    <div class="q">
+      <label class="t req" id="l-loc" for="loc">Location (city)</label>
+      <input id="loc" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Start typing a city...">
+      <div class="err" id="loc-err" hidden>Pick a city from the list.</div>
+    </div>
+
+    <div class="q">
+      <acme-url-field id="li" label="LinkedIn profile"></acme-url-field>
+    </div>
+
+    <div class="q">
+      <div class="t req">Resume / CV</div>
+      <div class="drop">Drop your resume here or click to browse (PDF, DOCX)<input id="resume" type="file" aria-label="Resume"></div>
+    </div>
+
+    <div class="nav"><span></span><button type="button" id="next1">Next</button></div>
+  </section>
+
+  <!-- ====================== STEP 2 ====================== -->
+  <section id="step2" data-step="2" hidden>
+    <h2>Experience &amp; questions</h2>
+
+    <div class="q">
+      <label class="t" for="co">Current company</label>
+      <input id="co" type="text">
+    </div>
+
+    <div class="q">
+      <div class="t req" id="l-yoe">Years of professional experience</div>
+      <div class="stepper">
+        <button type="button" aria-label="Decrease years" data-step="-1">−</button>
+        <input id="yoe" role="spinbutton" readonly value="0" aria-labelledby="l-yoe" aria-valuemin="0" aria-valuemax="40" aria-valuenow="0">
+        <button type="button" aria-label="Increase years" data-step="1">+</button>
+      </div>
+    </div>
+
+    <div class="q">
+      <div class="t req" id="l-auth">Are you legally authorized to work in the United States?</div>
+      <div class="seg" role="radiogroup" aria-labelledby="l-auth">
+        <button type="button" role="radio" aria-checked="false">Yes</button>
+        <button type="button" role="radio" aria-checked="false">No</button>
+      </div>
+    </div>
+
+    <div class="q">
+      <span class="t" id="l-sp">Will you now or in the future require visa sponsorship?</span>
+      <button type="button" class="switch" id="sp" role="switch" aria-checked="false" aria-labelledby="l-sp"></button>
+    </div>
+
+    <fieldset class="q" style="border:0;padding:0;margin:18px 0">
+      <legend class="t req">Earliest start date</legend>
+      <div class="date3">
+        <select aria-label="Month" id="sd-m"><option value="">Month</option></select>
+        <select aria-label="Day" id="sd-d"><option value="">Day</option></select>
+        <select aria-label="Year" id="sd-y"><option value="">Year</option></select>
+      </div>
+    </fieldset>
+
+    <div class="q">
+      <label class="t" for="sal">Desired annual salary (USD)</label>
+      <input id="sal" type="range" min="50000" max="250000" step="5000" value="50000">
+      <output id="sal-out">$50,000</output>
+    </div>
+
+    <div class="q">
+      <label class="t req" id="lbl-src" for="react-select-3-input">How did you hear about this job?</label>
+      <div class="select__container" id="src">
+        <div class="select__control">
+          <div class="select__placeholder">Select...</div>
+          <div class="select__single-value" hidden></div>
+          <input class="select__input" id="react-select-3-input" role="combobox" aria-autocomplete="list" aria-labelledby="lbl-src" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label class="t" for="skill-in">Skills (press Enter after each)</label>
+      <div class="tags" id="tags"><input id="skill-in" type="text"></div>
+    </div>
+
+    <div class="q">
+      <div class="t req" id="l-cl">Cover letter</div>
+      <div class="rte">
+        <div class="tb"><button type="button" title="Bold"><b>B</b></button><button type="button" title="Italic"><i>I</i></button><button type="button" title="Link">🔗</button></div>
+        <div id="cl" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="l-cl"></div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label class="t req" for="why">Why do you want to work at Acme Robotics?</label>
+      <textarea id="why" rows="4"></textarea>
+    </div>
+
+    <fieldset class="q" style="border:0;padding:0;margin:18px 0">
+      <legend class="t">Are you willing to relocate?</legend>
+      <label><input type="radio" name="reloc" value="yes"> Yes</label>
+      <label><input type="radio" name="reloc" value="no"> No</label>
+      <label><input type="radio" name="reloc" value="remote"> Only for remote roles</label>
+    </fieldset>
+
+    <div class="nav"><button type="button" class="back" id="back2">Back</button><button type="button" id="next2">Next</button></div>
+  </section>
+
+  <!-- ====================== STEP 3 ====================== -->
+  <section id="step3" data-step="3" hidden>
+    <h2>Voluntary self-identification</h2>
+    <p>Providing this information is optional and will not affect your application.</p>
+    <div class="q"><label class="t" for="gen">Gender</label>
+      <select id="gen"><option value="">Select...</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Decline to self-identify</option></select></div>
+    <div class="q"><label class="t" for="race">Race / Ethnicity</label>
+      <select id="race"><option value="">Select...</option><option>Asian</option><option>Black or African American</option><option>Hispanic or Latino</option><option>White</option><option>Decline to self-identify</option></select></div>
+    <fieldset class="q" style="border:0;padding:0"><legend class="t">Veteran status</legend>
+      <label><input type="radio" name="vet" value="no"> I am not a protected veteran</label><br>
+      <label><input type="radio" name="vet" value="yes"> I identify as a protected veteran</label></fieldset>
+    <div class="q"><label><input type="checkbox" id="cert"> I certify that the information in this application is true and complete.</label></div>
+    <div class="nav"><button type="button" class="back" id="back3">Back</button><button type="submit" id="submit">Submit application</button></div>
+  </section>
+  </form>
+</main>
+
+<script>
+// ---------- web component: LinkedIn URL inside shadow DOM ----------
+customElements.define('acme-url-field', class extends HTMLElement {
+  connectedCallback() {
+    const sr = this.attachShadow({ mode: 'open' });
+    sr.innerHTML = `<style>label{display:block;font-weight:600;margin-bottom:6px}input{font:inherit;padding:10px 12px;border:1px solid #c9ced8;border-radius:6px;width:100%;box-sizing:border-box}</style>
+      <label for="u">${this.getAttribute('label')}</label><input id="u" type="url" placeholder="https://">`;
+  }
+});
+
+// ---------- step navigation with validation ----------
+const show = (n) => {
+  for (const i of [1, 2, 3]) {
+    document.getElementById('step' + i).hidden = i !== n;
+    document.getElementById('s' + i + 'l').innerHTML = i === n ? '<b>' + document.getElementById('s' + i + 'l').textContent + '</b>' : document.getElementById('s' + i + 'l').textContent;
+  }
+};
+document.getElementById('next1').onclick = () => show(2);
+document.getElementById('next2').onclick = () => show(3);
+document.getElementById('back2').onclick = () => show(1);
+document.getElementById('back3').onclick = () => show(2);
+
+// ---------- country code popover (portal at end of body) ----------
+const cc = document.getElementById('cc');
+const COUNTRIES = [['United States', '+1'], ['Canada', '+1'], ['United Kingdom', '+44'], ['India', '+91'], ['Germany', '+49']];
+let ccPop = null;
+cc.addEventListener('click', () => {
+  if (ccPop) { ccPop.remove(); ccPop = null; return; }
+  ccPop = document.createElement('div');
+  ccPop.className = 'pop'; ccPop.setAttribute('role', 'listbox');
+  const r = cc.getBoundingClientRect();
+  ccPop.style.left = r.left + scrollX + 'px'; ccPop.style.top = r.bottom + scrollY + 4 + 'px';
+  for (const [name, code] of COUNTRIES) {
+    const o = document.createElement('div'); o.setAttribute('role', 'option'); o.textContent = `${name} (${code})`;
+    o.onclick = () => { cc.textContent = code + ' ▾'; cc.dataset.country = name; ccPop.remove(); ccPop = null; };
+    ccPop.appendChild(o);
+  }
+  document.body.appendChild(ccPop);
+});
+
+// ---------- phone mask: reformats to (555) 123-4567 ----------
+const ph = document.getElementById('ph');
+ph.addEventListener('input', () => {
+  const d = ph.value.replace(/\D/g, '').slice(-10);
+  ph.value = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d;
+});
+
+// ---------- location typeahead: debounced async suggestions, cleared unless picked ----------
+const CITIES = ['Hoboken, NJ, United States', 'Houston, TX, United States', 'New York, NY, United States', 'Newark, NJ, United States', 'Jersey City, NJ, United States', 'Boston, MA, United States'];
+const loc = document.getElementById('loc');
+let locPop = null, locTimer = null, locPicked = '';
+const closeLoc = () => { locPop?.remove(); locPop = null; loc.setAttribute('aria-expanded', 'false'); };
+loc.addEventListener('input', () => {
+  locPicked = '';
+  clearTimeout(locTimer);
+  locTimer = setTimeout(() => {
+    closeLoc();
+    const q = loc.value.trim().toLowerCase().split(',')[0];
+    if (!q) return;
+    const hits = CITIES.filter((c) => c.toLowerCase().includes(q));
+    if (!hits.length) return;
+    locPop = document.createElement('div'); locPop.className = 'pop';
+    const r = loc.getBoundingClientRect();
+    locPop.style.left = r.left + scrollX + 'px'; locPop.style.top = r.bottom + scrollY + 4 + 'px';
+    for (const c of hits) {
+      const o = document.createElement('div'); o.className = 'sugg'; o.dataset.option = '1'; o.textContent = c;
+      o.addEventListener('mousedown', (e) => { e.preventDefault(); loc.value = c; locPicked = c; closeLoc(); document.getElementById('loc-err').hidden = true; });
+      locPop.appendChild(o);
+    }
+    document.body.appendChild(locPop);
+    loc.setAttribute('aria-expanded', 'true');
+  }, 350);
+});
+loc.addEventListener('blur', () => setTimeout(() => {
+  if (!locPicked && loc.value) { loc.value = ''; document.getElementById('loc-err').hidden = false; }
+  closeLoc();
+}, 150));
+
+// ---------- years stepper ----------
+const yoe = document.getElementById('yoe');
+document.querySelectorAll('.stepper button').forEach((b) => b.addEventListener('click', () => {
+  const v = Math.max(0, Math.min(40, Number(yoe.value) + Number(b.dataset.step)));
+  yoe.value = String(v); yoe.setAttribute('aria-valuenow', String(v));
+}));
+
+// ---------- segmented radio + switch ----------
+document.querySelectorAll('.seg [role=radio]').forEach((b, _, all) => b.addEventListener('click', () => {
+  all.forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+}));
+const sp = document.getElementById('sp');
+sp.addEventListener('click', () => sp.setAttribute('aria-checked', String(sp.getAttribute('aria-checked') !== 'true')));
+
+// ---------- 3-select date ----------
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+MONTHS.forEach((m, i) => document.getElementById('sd-m').add(new Option(m, String(i + 1).padStart(2, '0'))));
+for (let d = 1; d <= 31; d++) document.getElementById('sd-d').add(new Option(String(d), String(d)));
+for (const y of [2026, 2027, 2028]) document.getElementById('sd-y').add(new Option(String(y), String(y)));
+
+// ---------- salary output ----------
+const sal = document.getElementById('sal');
+sal.addEventListener('input', () => { document.getElementById('sal-out').textContent = '$' + Number(sal.value).toLocaleString('en-US'); });
+
+// ---------- react-select clone: menu only after focus+typing, value shown in single-value, input cleared ----------
+const SOURCES = ['LinkedIn', 'Indeed', 'Company website', 'Employee referral', 'Recruiter outreach', 'Other'];
+const rsIn = document.getElementById('react-select-3-input');
+const rsCtl = document.querySelector('.select__control');
+const rsPh = document.querySelector('.select__placeholder');
+const rsVal = document.querySelector('.select__single-value');
+let rsMenu = null;
+const rsClose = () => { rsMenu?.remove(); rsMenu = null; };
+const rsOpen = () => {
+  rsClose();
+  const q = rsIn.value.toLowerCase();
+  rsMenu = document.createElement('div'); rsMenu.className = 'select__menu';
+  SOURCES.filter((s) => s.toLowerCase().includes(q)).forEach((s, i) => {
+    const o = document.createElement('div'); o.className = 'select__option' + (i === 0 ? ' select__option--is-focused' : '');
+    o.id = 'react-select-3-option-' + i; o.textContent = s;
+    o.addEventListener('mousedown', (e) => { e.preventDefault(); rsPick(s); });
+    rsMenu.appendChild(o);
+  });
+  document.getElementById('src').appendChild(rsMenu);
+};
+const rsPick = (s) => { rsVal.textContent = s; rsVal.hidden = false; rsPh.hidden = true; rsIn.value = ''; rsClose(); };
+rsCtl.addEventListener('mousedown', () => setTimeout(() => rsIn.focus()));
+rsIn.addEventListener('input', () => { rsPh.hidden = true; rsVal.hidden = true; rsOpen(); });
+rsIn.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && !rsMenu) rsOpen();
+  if (e.key === 'Enter' && rsMenu) { const f = rsMenu.querySelector('.select__option--is-focused'); if (f) rsPick(f.textContent); e.preventDefault(); }
+});
+rsIn.addEventListener('blur', () => { rsClose(); if (!rsVal.textContent) rsPh.hidden = false; else rsVal.hidden = false; });
+
+// ---------- tag input: Enter turns text into a chip ----------
+const tagIn = document.getElementById('skill-in');
+tagIn.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !tagIn.value.trim()) return;
+  e.preventDefault();
+  const c = document.createElement('span'); c.className = 'chip'; c.textContent = tagIn.value.trim();
+  tagIn.before(c); tagIn.value = '';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "smartfill-workbench",
+  "version": "3.2.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node build.mjs",
+    "dist": "node build.mjs --dist",
+    "assets": "node build.mjs && node store/make-assets.mjs",
+    "test:unit": "node --test tests/unit.test.ts",
+    "test:e2e": "node tests/e2e.mjs",
+    "test": "npm run typecheck && npm run build && npm run test:unit && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "^7.0.2"
+  }
+}

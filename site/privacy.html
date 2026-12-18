@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartFill privacy policy</title>
+<meta name="claude:search" content="The privacy policy of the SmartFill Chrome extension: what it stores on the computer, what it sends to an AI only when the user asks, what it never sends, and why it needs each permission. A plain, readable policy page.">
+<link rel="icon" href="img/icon32.png">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#008080;color:#000;font:17px/1.6 Tahoma,Verdana,"Segoe UI",sans-serif}
+.win{max-width:860px;margin:32px auto;background:#c0c0c0;padding:3px;box-shadow:inset -1px -1px #0a0a0a,inset 1px 1px #fff,inset -2px -2px #808080,inset 2px 2px #dfdfdf}
+.tb{display:flex;align-items:center;gap:8px;padding:4px 8px;background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:700}
+.tb img{width:16px;height:16px;image-rendering:pixelated}
+.tb a{margin-left:auto;color:#fff;font-weight:400;font-size:14px;padding:6px 0}
+article{background:#fff;margin:4px;padding:24px clamp(16px,4vw,40px);box-shadow:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #0a0a0a}
+h1{font-size:clamp(30px,4vw,40px);line-height:1.1;margin:0 0 8px}
+h2{font-size:24px;margin:32px 0 8px}
+h3{font-size:19px;margin:24px 0 6px}
+ul{padding-left:22px}li{margin:4px 0}
+code{font-size:15px;background:#eee;padding:0 4px}
+@media(max-width:900px){.win{margin:0}}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="tb"><img src="img/icon32.png" alt="">Privacy policy<a href="index.html">Back to SmartFill</a></div>
+  <article>
+<h1>SmartFill privacy policy</h1>
+<p>Last updated: 17 December 2026</p>
+<p>SmartFill is a Chrome extension that helps you fill in job applications. It never submits a form for you. The SmartFill developers do not run a server and receive none of your data: no account, no analytics, no tracking, no advertising, and no sale or transfer of data. SmartFill loads no remote code.</p>
+<h2>What SmartFill keeps on your computer</h2>
+<p>Stored in Chrome's extension storage (<code>chrome.storage.local</code>) on this device only:</p>
+<ul><li><b>My info</b>: the details you type once (name, contact details, work, education, common answers).</li><li><b>Saved answers</b>: answers you typed or approved for specific questions, so they fill themselves next time.</li><li><b>Notes for AI</b> and <b>notes from your chat AI</b> that you approved.</li><li><b>Rules</b> you wrote in Advanced, and <b>site memory</b> (values remembered per website, stored with that website's address).</li><li><b>Your Gemini API key</b>, if you add one.</li></ul>
+<p>This storage is not encrypted by SmartFill (encryption with a passphrase is planned). Anyone who can use your Windows, macOS or Linux account can read it. Remove it at any time: clear My info, use "Forget" on saved answers, "Forget site memory" in Advanced, or remove the extension.</p>
+<p>The link to a chat AI uses a session token kept in <code>chrome.storage.session</code>, which Chrome deletes when the browser closes.</p>
+<h2>What leaves your computer, and when</h2>
+<p>Only in these three cases, each one started by you:</p>
+<h3>1. Google Gemini (optional)</h3>
+<p>Only if you add your own Gemini API key <b>and</b> allow AI drafts (SmartFill asks the first time). When you press the button to draft answers, SmartFill sends Google:</p>
+<ul><li>the text and choices of the questions on the current page that your info does not cover;</li><li>your notes for AI, your work and education info (desired salary only if you allow it), and the notes from your chat AI that you approved;</li><li>your API key, to authenticate the request.</li></ul>
+<p>It never sends your contact details, your saved answers, answers already on the page, the page's other text, or sensitive questions (passwords, government ids, payment details, demographic and disability questions, consent and signature questions). Google processes the request under its own terms and privacy policy for the Gemini API. Suggested answers are shown to you first; nothing is filled until you approve it.</p>
+<h3>2. A chat AI through the SmartFill link (optional)</h3>
+<p>Only if you install the separate SmartFill link program in a chat AI (for example Claude) <b>and</b> link it by typing the one-time code it shows you. While linked, and when the chat AI asks, SmartFill gives it:</p>
+<ul><li>the questions on the current page (text, type, choices, and whether each still needs an answer);</li><li>the page's visible text, usually the job posting, with your email address, phone number and the contact details from My info blanked out;</li><li>the number of sensitive questions, but not what they say.</li></ul>
+<p>It never gives the chat AI your saved info, the values already in the form, or anything about sensitive questions. Answers the chat AI suggests are shown to you first; nothing is filled until you approve it. The link runs only on your own computer (<code>127.0.0.1</code>); what the chat AI does with the information is covered by that AI provider's terms and privacy policy.</p>
+<h3>3. Copy for a chat AI (optional)</h3>
+<p>"Ask a chat AI" copies the open questions, your work and education info and the page's visible text (contact details blanked out) to your clipboard. Nothing is sent anywhere until you paste it yourself.</p>
+<h2>Permissions SmartFill asks for</h2>
+<ul><li><b>Read and change data on websites</b>: to find the questions on whichever site your application is on, notice when a multi-step form moves on so the panel stays current, fill the answers you ask for or approve, and check each one stuck. This all happens inside your browser.</li><li><b>Storage</b>: to keep your info on this device.</li><li><b>Scripting and web navigation</b>: to reach forms inside frames, and pages that were already open when you installed SmartFill.</li><li><b>Side panel</b>: to show SmartFill next to the application.</li></ul>
+<p>SmartFill's use of the data it handles complies with the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+<h2>Changes to this policy</h2>
+<p>If a new version of SmartFill handles data differently, this page is updated before that version is released, and the date at the top changes.</p>
+<h2>Contact</h2>
+<p>Questions or requests: the contact email on SmartFill's Chrome Web Store page</p>
+  </article>
+</div>
+</body>
+</html>

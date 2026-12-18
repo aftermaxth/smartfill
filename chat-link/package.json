@@ -1,0 +1,22 @@
+{
+  "name": "smartfill-link",
+  "version": "3.2.0",
+  "description": "Lets a chat AI (Claude Code, Claude Desktop, any MCP client) suggest answers to the SmartFill Chrome extension. You approve every answer in the extension.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "smartfill-link": "smartfill-link.mjs"
+  },
+  "files": [
+    "smartfill-link.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": ["mcp", "model-context-protocol", "chrome-extension", "autofill"],
+  "scripts": {
+    "check": "node --check smartfill-link.mjs",
+    "prepublishOnly": "node check-release.mjs"
+  }
+}

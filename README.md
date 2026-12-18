@@ -1,0 +1,56 @@
+# SmartFill
+
+A Chrome extension that fills in job applications from information you type once, including the parts that break
+normal autofill: dropdowns that load as you type, dates split into month, day and year, sliders, toggles, tag inputs,
+forms inside frames and multi-step applications. It checks that every answer stuck, never submits a form, and never
+fills demographic, legal or sign-off questions.
+
+**Try the demo:** https://aftermaxth.github.io/smartfill/ (a playable demo, plus a practice application to try the
+real extension on).
+
+![SmartFill filling a practice application](store/screenshot-1-ready.png)
+
+## Install
+
+SmartFill is on its way to the Chrome Web Store. Until then, load it from this repo:
+
+1. Install [Node.js](https://nodejs.org) 18 or later, then run `npm install` and `npm run build` in this folder.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `smartfill/` folder.
+3. Open a job application, click the SmartFill icon and open the side panel. Add your details under **My info**,
+   then press **Fill**.
+
+## How it works
+
+- **Save your info once** in the side panel. It stays in Chrome's extension storage on your computer.
+- **Press Fill.** SmartFill finds the questions on the page (including shadow DOM and iframes), fills what it knows
+  with a driver for each kind of widget, and reads every field back to make sure the answer stuck.
+- **Answer what's left.** Questions it can't answer are listed for you; answers you type are remembered for next
+  time. Sensitive questions are only pointed out, never filled.
+- **Optional AI.** Your own Google Gemini key drafts answers to open questions, or "Ask a chat AI" copies them for any
+  chat assistant. Every AI answer is shown to you for approval before anything is filled. The optional
+  [chat link](chat-link/README.md) connects an MCP client such as Claude to the panel.
+
+What leaves your computer, and when, is spelled out in the [privacy policy](PRIVACY.md).
+
+## Develop
+
+```
+npm test          # typecheck, build, unit tests, then real-browser tests in Playwright Chromium
+npm run build     # rebuild smartfill/*.js from smartfill/src/
+npm run dist      # release build and Chrome Web Store zip in dist/
+npm run assets    # icons, store screenshots and banners in store/
+node site/build.mjs   # regenerate the demo site's practice form, privacy page and images
+```
+
+| Folder | What's in it |
+| --- | --- |
+| `smartfill/` | The extension (load this folder unpacked). Sources in `smartfill/src/`; developer notes in `smartfill/HANDOFF.md`. |
+| `chat-link/` | The optional local MCP helper that links a chat AI to the panel. |
+| `tests/` | Unit tests and the Playwright suite, with hostile form fixtures. |
+| `site/` | The demo site, deployed to GitHub Pages by `.github/workflows/pages.yml`. |
+| `store/` | Chrome Web Store listing text and images. |
+
+`SECURITY_RESEARCH.md` is the security review that the 3.2 hardening worked from; `smartfill/HANDOFF.md` tracks
+which items are done.
+
+No license has been chosen yet.

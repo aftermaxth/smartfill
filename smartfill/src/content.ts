@@ -1,0 +1,322 @@
+import { applyDriver } from './drivers.ts';
+import { inspectDom, sensePage, type SenseResult } from './sense.ts';
+import { cleanText } from './shared.ts';
+
+const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
+
+/**
+ * Text a person can see on the page. Drops text hidden with opacity, visibility, display,
+ * tiny fonts, clipping, or off-screen positioning: places pages hide instructions for AIs.
+ */
+function visiblePageText(max: number): string {
+  const root = document.body;
+  if (!root) return '';
+  const concealed = new Map<Element, boolean>();
+  const isConcealed = (el: Element): boolean => {
+    const hit = concealed.get(el);
+    if (hit !== undefined) return hit;
+    let v = SKIP_TEXT_IN.has(el.tagName.toUpperCase());
+    if (!v && el instanceof HTMLElement) {
+      const cv = (el as unknown as { checkVisibility?: (o: object) => boolean }).checkVisibility;
+      if (cv && !cv.call(el, { checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true })) v = true;
+      if (!v) {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        v =
+          parseFloat(cs.fontSize) < 6 ||
+          /inset\(\s*(4\d|50|100)%/.test(cs.clipPath) ||
+          /rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(cs.clip) ||
+          (cs.overflow === 'hidden' && (r.width < 2 || r.height < 2)) ||
+          r.right + window.scrollX < 0 ||
+          r.bottom + window.scrollY < 0;
+      }
+    }
+    if (!v && el.parentElement && el.parentElement !== root) v = isConcealed(el.parentElement);
+    concealed.set(el, v);
+    return v;
+  };
+  const parts: string[] = [];
+  let len = 0;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n && len < max; n = walker.nextNode()) {
+    const t = cleanText(n.nodeValue).replace(/\s+/g, ' ').trim();
+    if (!t || !n.parentElement || isConcealed(n.parentElement)) continue;
+    parts.push(t);
+    len += t.length + 1;
+  }
+  return parts.join('\n').slice(0, max);
+}
+import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
+
+(() => {
+  const g = window as unknown as { __smartfillV2?: boolean };
+  if (g.__smartfillV2) return;
+  g.__smartfillV2 = true;
+
+  const pageId = crypto.randomUUID();
+
+  const savedOutlines = new WeakMap<Element, string>();
+  const highlighted = new Set<Element>();
+  // Outline values SmartFill itself wrote. MutationObserver callbacks run after the
+  // synchronous write finishes, so a depth counter alone cannot hide these from the observer.
+  const ownOutline = new WeakMap<Element, string>();
+  let lastSense: SenseResult | null = null;
+  let lastFingerprint = '';
+  let mutTimer: number | null = null;
+  let internalWriteDepth = 0;
+
+  function setOutline(el: Element, outline: string): void {
+    if (!(el instanceof HTMLElement)) return;
+    if (!savedOutlines.has(el)) savedOutlines.set(el, el.style.outline || '');
+    internalWriteDepth++;
+    try {
+      el.style.outline = outline;
+      ownOutline.set(el, el.style.outline);
+      highlighted.add(el);
+    } finally {
+      internalWriteDepth--;
+    }
+  }
+
+  function clearOutlines(): void {
+    internalWriteDepth++;
+    try {
+      for (const el of highlighted) {
+        if (el instanceof HTMLElement) {
+          el.style.outline = savedOutlines.get(el) ?? '';
+          ownOutline.set(el, el.style.outline);
+        }
+        savedOutlines.delete(el);
+      }
+      highlighted.clear();
+    } finally {
+      internalWriteDepth--;
+    }
+  }
+
+  function fingerprint(snap: ScanSnapshot): string {
+    return `${snap.hasModal ? 'M' : 'P'}:${snap.fields
+      .map((f) => `${f.signature}=${f.value ? 1 : 0}`)
+      .join(',')}|${snap.ctas.map((c) => `${c.text}:${c.disabled ? 0 : 1}`).join(',')}`;
+  }
+
+  function doScan(): ScanSnapshot {
+    lastSense = sensePage();
+    lastFingerprint = fingerprint(lastSense.snapshot);
+    for (const f of lastSense.fields) {
+      if (f.ir.protected) setOutline(f.anchor, '2px solid #f5c400');
+    }
+    return { ...lastSense.snapshot, pageId };
+  }
+
+  async function doApply(req: ApplyRequest): Promise<{
+    outcomes: FillOutcome[];
+    snapshot: ScanSnapshot;
+    stale?: boolean;
+  }> {
+    if (mutTimer) {
+      clearTimeout(mutTimer);
+      mutTimer = null;
+    }
+    internalWriteDepth++;
+    try {
+      let sensed = lastSense ?? sensePage();
+      if (req.expectSignatures) {
+        // Plan came from the panel's cached scan: make sure the page still looks the same.
+        sensed = sensePage();
+        lastSense = sensed;
+        const sigs = sensed.fields.map((f) => f.ir.signature);
+        const same =
+          sigs.length === req.expectSignatures.length &&
+          sigs.every((s, i) => s === req.expectSignatures![i]);
+        if (!same) return { outcomes: [], snapshot: { ...sensed.snapshot, pageId }, stale: true };
+      }
+      // If the page re-rendered since the scan, look fields up again by signature.
+      let liveBySig: Map<string, SenseResult['fields'][number]> | null = null;
+      const liveTarget = (f: SenseResult['fields'][number]) => {
+        if (f.el.isConnected && f.anchor.isConnected) return f;
+        liveBySig ??= new Map(sensePage().fields.map((x) => [x.ir.signature, x]));
+        return liveBySig.get(f.ir.signature) ?? f;
+      };
+      const planMap = new Map(req.items.map((i) => [i.fieldId, i]));
+
+      const outcomes: FillOutcome[] = [];
+      for (const f of sensed.fields) {
+        if (f.ir.protected) {
+          setOutline(f.anchor, '2px solid #f5c400');
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: '',
+            status: 'protected',
+          });
+          continue;
+        }
+
+        const item = planMap.get(f.ir.id);
+        if (!item) {
+          if (f.ir.required) setOutline(f.anchor, '2px solid #f5c400');
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: '',
+            status: 'unmatched',
+          });
+          continue;
+        }
+
+        const hasVal = Boolean(f.ir.value) && f.ir.kind !== 'choice';
+        if (hasVal && !req.overwrite) {
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: f.ir.value,
+            status: 'skipped',
+            reason: 'Already filled',
+          });
+          continue;
+        }
+
+        if (req.dryRun) {
+          setOutline(f.anchor, '2px dashed #3b82f6');
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: item.value,
+            status: 'preview',
+            source: item.source,
+          });
+          continue;
+        }
+
+        const target = liveTarget(f);
+        const res = await applyDriver(target, item.value, item.type);
+        if (res.ok) {
+          setOutline(target.anchor, '2px solid #2e9e5b');
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: res.actual,
+            status: 'verified',
+            driver: res.driver,
+            source: item.source,
+          });
+        } else {
+          setOutline(target.anchor, '2px solid #dc2626');
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: res.actual,
+            status: 'failed',
+            driver: res.driver,
+            source: item.source,
+            reason: res.reason,
+          });
+        }
+      }
+
+      const fresh = sensePage();
+      lastSense = fresh;
+      const snap = { ...fresh.snapshot, pageId };
+      lastFingerprint = fingerprint(snap);
+      return { outcomes, snapshot: snap };
+    } finally {
+      internalWriteDepth--;
+    }
+  }
+
+  function styleMinusOutline(css: string | null | undefined): string {
+    return (css ?? '')
+      .split(';')
+      .map((d) => d.trim())
+      .filter((d) => d && !/^outline(-[a-z]+)?\s*:/i.test(d))
+      .join(';');
+  }
+
+  // Watch dynamic SPAs (Part A -> Part B reveals, modals, async inputs)
+  const observer = new MutationObserver((muts) => {
+    if (internalWriteDepth > 0) return;
+    const relevant = muts.some((m) => {
+      if (m.type === 'childList') return true;
+      if (m.attributeName?.startsWith('data-sf-')) return false;
+      // Ignore style changes that are only our own outline writes.
+      if (m.attributeName === 'style' && m.target instanceof HTMLElement) {
+        const mine = ownOutline.get(m.target);
+        if (mine !== undefined && m.target.style.outline === mine && styleMinusOutline(m.oldValue) === styleMinusOutline(m.target.getAttribute('style'))) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (!relevant) return;
+    if (mutTimer) clearTimeout(mutTimer);
+    mutTimer = window.setTimeout(() => {
+      if (internalWriteDepth > 0) return;
+      const snap = sensePage().snapshot;
+      const fp = fingerprint(snap);
+      if (fp !== lastFingerprint) {
+        lastFingerprint = fp;
+        chrome.runtime
+          .sendMessage({ type: 'sf-dom-changed', url: location.href })
+          .catch(() => {});
+      }
+    }, 250);
+  });
+
+  if (document.documentElement) {
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeOldValue: true,
+      attributeFilter: ['class', 'style', 'disabled', 'hidden', 'open', 'aria-modal', 'aria-hidden'],
+    });
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    // Only SmartFill's own panel / service worker may drive this script (never another tab's script).
+    if (sender.id !== chrome.runtime.id || sender.tab || !msg?.type) return;
+    if (msg.type === 'smartfill-scan') {
+      reply(doScan());
+      return false;
+    }
+    if (msg.type === 'smartfill-inspect') {
+      reply(inspectDom());
+      return false;
+    }
+    if (msg.type === 'smartfill-apply') {
+      doApply(msg.payload as ApplyRequest).then(reply);
+      return true;
+    }
+    if (msg.type === 'smartfill-page-text') {
+      // Readable page text (usually the job posting): only text a person can actually see,
+      // without invisible characters. Never form values.
+      reply({ title: cleanText(document.title, 200), url: location.origin + location.pathname, text: visiblePageText(8000) });
+      return false;
+    }
+    if (msg.type === 'smartfill-clear') {
+      clearOutlines();
+      reply({ ok: true });
+      return false;
+    }
+    if (msg.type === 'smartfill-highlight') {
+      let hit = (lastSense ?? sensePage()).fields.find((f) => f.ir.id === msg.fieldId);
+      if (hit && !hit.anchor.isConnected) {
+        const sig = hit.ir.signature;
+        hit = sensePage().fields.find((f) => f.ir.signature === sig);
+      }
+      if (hit) {
+        hit.anchor.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        setOutline(hit.anchor, '3px solid #7c3aed');
+      }
+      reply({ ok: Boolean(hit) });
+      return false;
+    }
+  });
+})();

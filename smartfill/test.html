@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><body style="font:14px system-ui;max-width:420px;margin:20px">
+<h3>SmartFill test form</h3>
+<form onsubmit="return false">
+<p><label>First name <input name="fn"></label></p>
+<p><label>Last name <input name="ln"></label></p>
+<p><label>Email <input type="email"></label></p>
+<p><label>Available start date <input type="date"></label></p>
+<p><label>How did you hear about us?
+<select><option>Choose</option><option>Referral</option><option>LinkedIn</option></select></label></p>
+<fieldset><legend>Are you authorized to work?</legend>
+<label><input type="radio" name="auth" value="Yes"> Yes</label>
+<label><input type="radio" name="auth" value="No"> No</label></fieldset>
+<p>Cover note (rich text)<div contenteditable="true" style="border:1px solid #999;min-height:30px" aria-label="Cover note"></div></p>
+<p><label>Gender <select><option>Choose</option><option>X</option></select></label> (should be skipped)</p>
+<p><label>Password <input type="password"></label> (should be skipped)</p>
+<button>Submit (never clicked)</button>
+</form></body></html>

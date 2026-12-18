@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Child Frame</title></head>
+<body style="font:13px system-ui;margin:8px">
+  <div id="host"></div>
+  <script>
+    const kind = new URLSearchParams(location.search).get('kind') || 'same';
+    if (kind === 'same') {
+      document.getElementById('host').innerHTML = `<label>Last name <input id="child-ln" type="text"></label>`;
+    } else {
+      // Cross-origin frame WITH shadow DOM inside!
+      const s = document.getElementById('host').attachShadow({ mode: 'open' });
+      s.innerHTML = `<label>Cross Email <input id="cross-email" type="email"></label>`;
+    }
+  </script>
+</body>
+</html>

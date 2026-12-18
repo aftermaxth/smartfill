@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Math & Multi-Part SPA Fixture</title>
+<style>
+  body { font: 14px system-ui; max-width: 720px; margin: 24px auto; }
+  .card { border: 1px solid #d1d5db; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .eq-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 16px; }
+  .mq-editable-field {
+    position: relative; display: inline-flex; align-items: center;
+    min-width: 90px; min-height: 30px; padding: 2px 8px;
+    border: 1px solid #6b7280; border-radius: 4px; background: #fff;
+  }
+  /* Classic MathQuill visually-hidden proxy textarea inside visible wrapper */
+  .mq-textarea { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; }
+  .mq-textarea textarea { width: 1px; height: 1px; }
+  .mq-root-block { font-family: "Times New Roman", serif; min-width: 24px; }
+  button.cta { padding: 8px 16px; border-radius: 999px; border: none; background: #0d7490; color: #fff; cursor: pointer; }
+  button.cta:disabled { background: #cbd5e1; color: #64748b; cursor: not-allowed; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; z-index: 500; }
+  .backdrop.open { display: flex; }
+  .dialog { background: #fff; padding: 20px; border-radius: 10px; max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+</style>
+</head>
+<body>
+  <div class="card" data-question="26.2">
+    <h3>Exercise 26.2</h3>
+    <p>A machine part has a resistor <i>X</i> connected to three other resistors. An ohmmeter across a and b reads 2.00 &#x2126;.</p>
+    <p><b>What is the resistance of X? Express your answer in ohms.</b></p>
+    <div class="eq-row">
+      <span><i>X</i> =</span>
+      <span id="mq-box-1" class="mq-editable-field">
+        <span class="mq-textarea"><textarea id="mq-ta-1" aria-label="Math input X"></textarea></span>
+        <span id="mq-disp-1" class="mq-root-block"></span>
+      </span>
+      <span>&#x2126;</span>
+    </div>
+    <button id="check-a" class="cta" disabled>Check answer</button>
+    <button id="open-modal-btn" type="button">Next</button>
+  </div>
+
+  <!-- Second math box WITHOUT global JS API & obfuscated class (1x1 proxy + icon button inside) -->
+  <div class="card" data-question="26.2b">
+    <h3>Exercise 26.2b (No JS API, obfuscated 1x1 proxy + icon button)</h3>
+    <p>What is the equivalent resistance R_eq? Express your answer in ohms.</p>
+    <div class="eq-row">
+      <span><i>R</i><sub>eq</sub> =</span>
+      <div id="mq-box-2" class="sc-rnd-box" style="display:inline-flex;align-items:center;border:1px solid #6b7280;padding:2px 8px;min-width:90px;min-height:28px;">
+        <textarea id="mq-ta-2" style="width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;"></textarea>
+        <span id="mq-disp-2" class="sc-rnd-disp"></span>
+        <button type="button" tabindex="-1" aria-label="Math palette" style="margin-left:auto">&#x222B;</button>
+      </div>
+      <span>&#x2126;</span>
+    </div>
+  </div>
+
+  <!-- Multi-part locked section (Part B dynamically unlocked when Check answer is clicked) -->
+  <div class="card" id="parts-card">
+    <h3>Exercise 26.6 - Part A (1 of 2)</h3>
+    <div id="part-b-slot">
+      <div id="locked-msg">1 part remaining</div>
+    </div>
+  </div>
+
+  <!-- Unsaved-changes confirmation modal -->
+  <div id="modal-wrap" class="backdrop">
+    <div role="dialog" aria-modal="true" class="dialog">
+      <p>If you leave this question, any changes you make before selecting Submit will be lost.</p>
+      <label><input id="dont-show" type="checkbox"> Got it. Don't show me again.</label>
+      <div style="margin-top:12px;display:flex;gap:8px;">
+        <button id="ret-btn" type="button">Return to question</button>
+        <button id="leave-btn" type="button">Leave this question</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__leaveClicks = 0;
+
+    // Box 1: exposes MAIN-world widget API (__mockMQ) and ignores direct textarea.value assignment!
+    const box1 = document.getElementById('mq-box-1');
+    const disp1 = document.getElementById('mq-disp-1');
+    const checkA = document.getElementById('check-a');
+    let box1Val = '';
+    box1.__mockMQ = {
+      latex: (v) => {
+        if (v !== undefined) {
+          box1Val = String(v);
+          disp1.textContent = box1Val;
+          checkA.disabled = box1Val.trim() === '';
+        }
+        return box1Val;
+      },
+    };
+
+    // Box 2: NO __mockMQ; hidden textarea ONLY responds to paste/beforeinput (not raw .value)
+    const ta2 = document.getElementById('mq-ta-2');
+    const disp2 = document.getElementById('mq-disp-2');
+    let box2Val = '';
+    ta2.addEventListener('paste', (e) => {
+      const txt = e.clipboardData?.getData('text/plain');
+      if (txt) {
+        e.preventDefault();
+        box2Val = txt;
+        disp2.textContent = box2Val;
+      }
+    });
+
+    // Clicking Check answer dynamically unlocks Part B after 150ms
+    checkA.addEventListener('click', () => {
+      setTimeout(() => {
+        document.getElementById('part-b-slot').innerHTML = `
+          <div data-part="B">
+            <h4>Part B (2 of 2)</h4>
+            <p>What does the voltmeter read? Express your answer in volts.</p>
+            <div class="eq-row">
+              <span><i>V</i> =</span>
+              <span id="mq-box-b" class="mq-editable-field">
+                <span class="mq-textarea"><textarea id="mq-ta-b"></textarea></span>
+                <span id="mq-disp-b" class="mq-root-block"></span>
+              </span>
+              <span>V</span>
+            </div>
+          </div>
+        `;
+        const boxB = document.getElementById('mq-box-b');
+        const dispB = document.getElementById('mq-disp-b');
+        let bVal = '';
+        boxB.__mockMQ = {
+          latex: (v) => {
+            if (v !== undefined) {
+              bVal = String(v);
+              dispB.textContent = bVal;
+            }
+            return bVal;
+          },
+        };
+      }, 150);
+    });
+
+    // Modal triggers
+    document.getElementById('open-modal-btn').addEventListener('click', () => {
+      document.getElementById('modal-wrap').classList.add('open');
+    });
+    document.getElementById('ret-btn').addEventListener('click', () => {
+      document.getElementById('modal-wrap').classList.remove('open');
+    });
+    document.getElementById('leave-btn').addEventListener('click', () => {
+      window.__leaveClicks++;
+    });
+  </script>
+</body>
+</html>

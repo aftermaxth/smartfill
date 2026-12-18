@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Torture SPA Fixture</title>
+<style>
+  body { font: 14px system-ui; max-width: 700px; margin: 20px auto; }
+  .row { margin: 12px 0; }
+  .listbox { border: 1px solid #333; background: #fff; position: absolute; z-index: 99; padding: 4px; width: 200px; }
+  .opt { padding: 4px 8px; cursor: pointer; }
+  .ce-box { border: 1px solid #666; min-height: 28px; padding: 4px; }
+</style>
+</head>
+<body>
+  <h2>Torture SPA Fixture</h2>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- 1. React _valueTracker controlled input trap -->
+    <div class="row">
+      <label for="react-fn">First name</label>
+      <input id="react-fn" type="text">
+    </div>
+
+    <!-- 2. Hostile reverting input (SmartFill must report failed, never verified) -->
+    <div class="row">
+      <label for="hostile">Hostile Field</label>
+      <input id="hostile" type="text">
+    </div>
+
+    <!-- 3. Async portal combobox with hidden decoy option -->
+    <div class="row">
+      <label id="lbl-heard">How did you hear about us</label>
+      <div id="portal-combo" role="combobox" aria-labelledby="lbl-heard" aria-haspopup="listbox" tabindex="0" style="border:1px solid #666;padding:5px;width:220px;">Choose source...</div>
+      <div style="display:none"><div role="option">LinkedIn</div></div>
+    </div>
+
+    <!-- 4. Strict contenteditable rejecting execCommand, requiring beforeinput/paste -->
+    <div class="row">
+      <label for="strict-ce">Cover note</label>
+      <div id="strict-ce" class="ce-box" contenteditable="true" aria-label="Cover note"></div>
+    </div>
+
+    <!-- 5. Placeholder-formatted date input -->
+    <div class="row">
+      <label for="dt">Available start date</label>
+      <input id="dt" type="text" placeholder="DD/MM/YYYY">
+    </div>
+
+    <!-- 6. Nested 2-level Shadow DOM input + ARIA radiogroup -->
+    <div class="row">
+      <x-outer id="outer"></x-outer>
+    </div>
+
+    <!-- 7. Protected + Disabled + Hidden traps -->
+    <div class="row"><label>Password <input id="pw" type="password"></label></div>
+    <div class="row"><label>Captcha code <input id="cap" type="text"></label></div>
+    <div class="row"><label>Disabled box <input id="dis" type="text" disabled></label></div>
+    <div class="row" style="display:none"><label>Hidden box <input id="hid" type="text"></label></div>
+
+    <button type="submit" id="sub-btn">Submit Application</button>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+
+    // 1. React-like _valueTracker trap: ignores 'input' unless tracker value differs from current .value
+    const reactInp = document.getElementById('react-fn');
+    let internalReactState = '';
+    const tracker = {
+      getValue: () => internalReactState,
+      setValue: (v) => { internalReactState = String(v); },
+    };
+    Object.defineProperty(reactInp, '_valueTracker', { value: tracker, configurable: true });
+    reactInp.addEventListener('input', () => {
+      if (tracker.getValue() === reactInp.value) {
+        // React thought nothing changed -> revert!
+        reactInp.value = internalReactState;
+        return;
+      }
+      internalReactState = reactInp.value;
+      reactInp.dataset.reactCommitted = reactInp.value;
+    });
+
+    // 2. Hostile reverting input
+    const hostile = document.getElementById('hostile');
+    hostile.addEventListener('input', () => { hostile.value = ''; });
+    hostile.addEventListener('blur', () => { hostile.value = ''; });
+
+    // 3. Async portal combobox
+    const combo = document.getElementById('portal-combo');
+    combo.addEventListener('click', () => {
+      if (document.getElementById('async-menu')) return;
+      setTimeout(() => {
+        const menu = document.createElement('div');
+        menu.id = 'async-menu';
+        menu.className = 'listbox';
+        menu.setAttribute('role', 'listbox');
+        for (const label of ['Referral', 'LinkedIn', 'GitHub']) {
+          const opt = document.createElement('div');
+          opt.className = 'opt';
+          opt.setAttribute('role', 'option');
+          opt.textContent = label;
+          opt.addEventListener('click', () => {
+            combo.textContent = label;
+            combo.dataset.selected = label;
+            menu.remove();
+          });
+          menu.appendChild(opt);
+        }
+        document.body.appendChild(menu);
+      }, 150);
+    });
+
+    // 4. Strict contenteditable (only accepts beforeinput or paste, ignores execCommand)
+    const ce = document.getElementById('strict-ce');
+    ce.addEventListener('beforeinput', (e) => {
+      if (e.data) {
+        e.preventDefault();
+        ce.textContent = e.data;
+        ce.dataset.strictApplied = 'beforeinput';
+      }
+    });
+    ce.addEventListener('paste', (e) => {
+      const txt = e.clipboardData?.getData('text/plain');
+      if (txt) {
+        e.preventDefault();
+        ce.textContent = txt;
+        ce.dataset.strictApplied = 'paste';
+      }
+    });
+
+    // 6. Nested 2-level Open Shadow DOM
+    class XInner extends HTMLElement {
+      constructor() {
+        super();
+        const s = this.attachShadow({ mode: 'open' });
+        s.innerHTML = `
+          <div>
+            <label>Shadow Email <input id="sh-email" type="email"></label>
+            <div role="radiogroup" aria-label="Authorized to work?">
+              <div role="radio" tabindex="0" aria-checked="false">Yes</div>
+              <div role="radio" tabindex="0" aria-checked="false">No</div>
+            </div>
+          </div>
+        `;
+        const radios = [...s.querySelectorAll('[role="radio"]')];
+        for (const r of radios) {
+          r.addEventListener('click', () => {
+            radios.forEach((x) => x.setAttribute('aria-checked', x === r ? 'true' : 'false'));
+          });
+        }
+      }
+    }
+    customElements.define('x-inner', XInner);
+
+    class XOuter extends HTMLElement {
+      constructor() {
+        super();
+        const s = this.attachShadow({ mode: 'open' });
+        s.innerHTML = `<section><h4>Nested Shadow Section</h4><x-inner></x-inner></section>`;
+      }
+    }
+    customElements.define('x-outer', XOuter);
+  </script>
+</body>
+</html>
