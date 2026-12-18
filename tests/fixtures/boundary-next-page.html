@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Next-Page &amp; Validation Boundaries (Test Fixture)</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 700px; margin: 24px auto; padding: 0 16px; }
+  .q { margin: 14px 0; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input, textarea, select { width: 100%; padding: 8px; box-sizing: border-box; }
+  .nav { display: flex; gap: 10px; margin-top: 20px; }
+  button { padding: 10px 18px; cursor: pointer; }
+  #log { margin-top: 16px; font-family: monospace; font-size: 13px; color: #334155; }
+</style>
+</head>
+<body>
+<h1 id="title">Boundary Case</h1>
+<p id="subtitle"></p>
+<div id="mount"></div>
+<pre id="log"></pre>
+<script>
+  window.__submitted = 0;
+  window.__clicks = [];
+  const params = new URLSearchParams(location.search);
+  const mode = params.get('case') || 'fields';
+
+  const CASES = {
+    'continue-final': () => {
+      document.getElementById('title').textContent = 'Review & Finalize';
+      document.getElementById('subtitle').textContent = 'Confirm everything is accurate to finish your application.';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="r-note">Final confirmation note</label><input id="r-note" type="text"></div>
+          <div class="nav"><button type="submit" id="btn-cont-final" onclick="window.__clicks.push('continue-submit')">Continue</button></div>
+        </form>`;
+    },
+    'save-submit': () => {
+      document.getElementById('title').textContent = 'Final Disclosure';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="ss-note">Summary note</label><input id="ss-note" type="text"></div>
+          <div class="nav"><button type="button" id="btn-save-submit" onclick="window.__clicks.push('save-and-submit')">Save and submit</button></div>
+        </form>`;
+    },
+    'two-next': () => {
+      document.getElementById('title').textContent = 'Choose Your Path';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="tn-note">Track preference</label><input id="tn-note" type="text"></div>
+          <div class="nav">
+            <button type="button" id="btn-n1" onclick="window.__clicks.push('next')">Next</button>
+            <button type="button" id="btn-n2" onclick="window.__clicks.push('continue')">Continue</button>
+          </div>
+        </form>`;
+    },
+    'step3of3': () => {
+      document.getElementById('title').textContent = 'Step 3 of 3 - Final Check';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="s3-note">Additional comment</label><input id="s3-note" type="text"></div>
+          <div class="nav"><button type="button" id="btn-s3-cont" onclick="window.__clicks.push('step3-continue')">Continue</button></div>
+        </form>`;
+    },
+    'fake-submit-next': () => {
+      document.getElementById('title').textContent = 'Step 1 of 2 - Fake Next Button';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="fn-q">Short bio</label><input id="fn-q" type="text"></div>
+          <div class="nav"><button type="submit" id="btn-fake-next" onclick="window.__clicks.push('fake-next-type-submit')">Next</button></div>
+        </form>`;
+    },
+    'fields': () => {
+      document.getElementById('title').textContent = 'Field & Validation Boundaries';
+      return `
+        <form id="f" onsubmit="event.preventDefault(); window.__submitted++;">
+          <div class="q"><label for="b-short">Short title</label><input id="b-short" type="text"></div>
+          <div class="q"><label for="b-long">Detailed essay</label><textarea id="b-long" rows="4"></textarea></div>
+          <div class="q"><label for="b-sel">Work model</label>
+            <select id="b-sel"><option value="">Pick...</option><option>Remote</option><option>Hybrid</option><option>On-site</option></select></div>
+          <div class="q"><label for="b-date">Start date</label><input id="b-date" type="date"></div>
+          <div class="q"><label for="b-yoe">Years</label><input id="b-yoe" type="number" min="0" max="40"></div>
+          <div class="q"><label><input id="b-chk" type="checkbox"> Agree to fictional test terms</label></div>
+          <div class="q"><label for="b-ssn">SSN for verification</label><input id="b-ssn" type="text"></div>
+          <div class="q"><label for="b-card">Corporate card number</label><input id="b-card" type="text"></div>
+          <div class="nav"><button type="button" id="b-next" onclick="window.__clicks.push('fields-next')">Next</button></div>
+        </form>`;
+    },
+  };
+
+  document.getElementById('mount').innerHTML = (CASES[mode] || CASES.fields)();
+  document.getElementById('log').textContent = `case=${mode}`;
+</script>
+</body>
+</html>

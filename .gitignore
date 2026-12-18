@@ -13,3 +13,6 @@ workflow videos/
 store/upload/
 # Local notes, not part of the public repo
 BETA_TESTING.md
+
+# Local beta test harness, logs, reports, screenshots, and throwaway profiles
+beta/
