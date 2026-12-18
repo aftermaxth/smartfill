@@ -19,5 +19,6 @@
     "playwright": "^1.66.0",
     "playwright-core": "^1.66.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "license": "MIT"
 }

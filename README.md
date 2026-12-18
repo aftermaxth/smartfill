@@ -53,4 +53,6 @@ node site/build.mjs   # regenerate the demo site's practice form, privacy page a
 `SECURITY_RESEARCH.md` is the security review that the 3.2 hardening worked from; `smartfill/HANDOFF.md` tracks
 which items are done.
 
-No license has been chosen yet.
+## License
+
+[MIT](LICENSE)

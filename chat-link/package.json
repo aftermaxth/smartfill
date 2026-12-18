@@ -9,14 +9,21 @@
   },
   "files": [
     "smartfill-link.mjs",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"
   },
-  "keywords": ["mcp", "model-context-protocol", "chrome-extension", "autofill"],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "chrome-extension",
+    "autofill"
+  ],
   "scripts": {
     "check": "node --check smartfill-link.mjs",
     "prepublishOnly": "node check-release.mjs"
-  }
+  },
+  "license": "MIT"
 }
