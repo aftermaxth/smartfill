@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SmartFill: job applications, filled in for you</title>
-<meta name="claude:search" content="Product site for SmartFill, a Chrome extension that fills in job applications from info you save once. Visitors play an interactive demo where a retro Windows 95 style side panel fills a sample application, drafts two AI answers for approval and leaves sensitive questions to the user. Also covers tricky form widgets, safety rules, privacy, screenshots and FAQ, like an app landing page.">
+<meta name="claude:search" content="Product site for SmartFill, a Chrome extension that fills in job applications from info you save once. Visitors play an interactive demo where a retro Windows 95 style side panel fills a sample application, drafts two AI answers for approval and leaves two self-identification questions for the user to answer. Also covers tricky form widgets, safety rules, privacy, screenshots and FAQ, like an app landing page.">
 <link rel="artifact-thumbnail" href="img/share.png">
-<meta name="description" content="SmartFill is a Chrome extension that fills in job applications from info you save once. It never submits, never fills sensitive questions, and you approve every AI answer.">
+<meta name="description" content="SmartFill is a Chrome extension that fills in job applications from info you save once. It never submits, never touches passwords or card numbers, and you approve every AI answer.">
 <meta property="og:title" content="SmartFill: job applications, filled in for you">
 <meta property="og:description" content="Fills tricky dropdowns, dates and sliders. You approve every AI answer. Never submits.">
 <meta property="og:image" content="https://aftermaxth.github.io/smartfill/img/share.png">
@@ -207,7 +207,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         <p class="small store-note">Free Chrome extension. Coming soon to the Chrome Web Store.</p>
         <ul class="facts">
           <li>Handles dropdowns that load as you type, split dates, sliders and toggles</li>
-          <li>Never fills gender, race, veteran, disability or sign-off questions</li>
+          <li>Never submits, and never touches passwords, card or ID numbers</li>
           <li>AI is optional, and you approve every AI answer before it's filled</li>
           <li>Your info stays in Chrome on your computer</li>
         </ul>
@@ -274,8 +274,8 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         <h3>Press Fill</h3><p>SmartFill finds the questions by itself, fills what it knows and reads each field back to make sure the answer stuck.</p>
       </div></div>
       <div class="win"><div class="tb"><span>What's left</span></div><div class="wb">
-        <div class="mini"><input class="f" placeholder="Type your answer and press Enter" aria-label="Answer example" readonly><span class="f warn" style="display:block">Gender</span></div>
-        <h3>Answer what's left</h3><p>New questions you answer once are remembered for next time. Sensitive questions always stay yours.</p>
+        <div class="mini"><input class="f" placeholder="Type your answer and press Enter" aria-label="Answer example" readonly><span class="f" style="display:block">Gender ▾</span></div>
+        <h3>Answer what's left</h3><p>New questions you answer once are remembered and filled for you next time.</p>
       </div></div>
     </div>
   </div>
@@ -298,8 +298,8 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         <p class="big">It never presses Submit.</p><p>SmartFill fills and checks. Reviewing the page and sending it is always your click.</p>
       </div></div>
       <div class="win"><div class="tb"><span>Rule 2</span></div><div class="wb">
-        <p class="big">Sensitive questions are yours.</p><p>These are never filled, never sent to AI, only pointed out so you can answer them yourself:</p>
-        <div class="tags"><span>Gender</span><span>Race / ethnicity</span><span>Veteran status</span><span>Disability</span><span>Consent</span><span>Signatures</span><span>"I certify…"</span><span>Passwords</span><span>Government IDs</span><span>Payment details</span></div>
+        <p class="big">Secrets stay locked.</p><p>Every question is yours to fill with SmartFill. These alone are never filled and never shown to an AI:</p>
+        <div class="tags"><span>Passwords</span><span>Card numbers & CVV</span><span>Bank accounts</span><span>SSN & ID numbers</span><span>One-time codes</span><span>CAPTCHAs</span></div>
       </div></div>
       <div class="win"><div class="tb"><span>Rule 3</span></div><div class="wb">
         <p class="big">You approve every AI answer.</p><p>AI is optional. When it drafts an answer, you see it first, can edit it or clear it, and nothing reaches the page until you press Fill.</p>
@@ -314,7 +314,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     <p class="sub">For questions your info doesn't cover, like "Why do you want to work here?", pick the AI you already use.</p>
     <div class="rules">
       <div class="win"><div class="tb"><span>Your own Gemini key</span></div><div class="wb">
-        <p>Add a free Google Gemini API key and SmartFill drafts the missing answers in the panel. It asks before the first use, and never sends your contact details or sensitive questions.</p>
+        <p>Add a free Google Gemini API key and SmartFill drafts the missing answers in the panel. It asks before the first use, and never sends your contact details or secret fields.</p>
       </div></div>
       <div class="win"><div class="tb"><span>Any chat AI</span></div><div class="wb">
         <p>"Ask a chat AI" copies the open questions for ChatGPT, Claude or Gemini. Paste the reply back into the panel, check the answers, then fill.</p>
@@ -331,7 +331,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
       <figure><img src="img/screenshot-1-ready.png" alt="SmartFill side panel showing 11 answers ready to fill next to a job application" width="1280" height="800" loading="lazy"><figcaption>SmartFill finds the questions and shows what it can fill.</figcaption></figure>
       <figure><img src="img/screenshot-2-check-ai.png" alt="Panel asking the user to check two AI-drafted answers before filling" width="1280" height="800" loading="lazy"><figcaption>AI drafts wait for your check. Nothing is on the page yet.</figcaption></figure>
       <figure><img src="img/screenshot-3-filled.png" alt="Every answer on the page outlined in green, with the panel's list of 13 filled answers" width="1280" height="800" loading="lazy"><figcaption>Filled and checked. Press Next and SmartFill picks up the next step.</figcaption></figure>
-      <figure><img src="img/screenshot-4-yours.png" alt="Panel listing four sensitive questions left for the user, outlined in yellow on the page" width="1280" height="800" loading="lazy"><figcaption>Sensitive questions stay yours, outlined in yellow.</figcaption></figure>
+      <figure><img src="img/screenshot-4-yours.png" alt="Panel listing the four self-identification questions left for the user to answer" width="1280" height="800" loading="lazy"><figcaption>Questions your info doesn't cover are listed for you.</figcaption></figure>
       <figure><img src="img/screenshot-5-my-info.png" alt="My info form in the panel with name, contact and work details" width="1280" height="800" loading="lazy"><figcaption>My info: type it once, use it on every application.</figcaption></figure>
     </div>
     <div class="galnav"><button class="btn" id="prev" type="button">◀ Previous</button><button class="btn" id="next" type="button">Next ▶</button></div>
@@ -344,7 +344,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     <p class="sub">No account, no tracking, no ads and no SmartFill servers.</p>
     <div class="priv">
       <div class="win"><div class="tb"><span>Stays on your computer</span></div><div class="wb"><p>My info, saved answers and settings live in Chrome's extension storage on this device. They aren't encrypted yet, so anyone who can use your computer account can read them.</p></div></div>
-      <div class="win"><div class="tb"><span>Leaves only when you ask</span></div><div class="wb"><p>Question texts go to AI only when you press the AI button, and only to the AI you chose. Your email, phone and sensitive questions are never included.</p></div></div>
+      <div class="win"><div class="tb"><span>Leaves only when you ask</span></div><div class="wb"><p>Question texts go to AI only when you press the AI button, and only to the AI you chose. Your email, phone and secret fields are never included.</p></div></div>
       <div class="win"><div class="tb"><span>The details</span></div><div class="wb"><p>Every case is spelled out in the <a href="privacy.html">privacy policy</a>: what's stored, what each AI option sees, and why each permission is needed.</p></div></div>
     </div>
   </div>
@@ -358,7 +358,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
       <details><summary>Does SmartFill submit applications for me?</summary><p>No, never. It fills and checks fields. You review the page and press Submit yourself.</p></details>
       <details><summary>Do I need an AI key?</summary><p>No. SmartFill fills from your saved info without any AI. AI only drafts answers to questions your info doesn't cover, and only if you set it up.</p></details>
       <details><summary>What about multi-page applications?</summary><p>Press Next on the page and SmartFill picks up the new questions by itself. The panel stays open beside the form the whole time.</p></details>
-      <details><summary>Will it answer demographic or legal questions?</summary><p>No. Gender, race, veteran status, disability, consent, signatures and "I certify" boxes are left for you. SmartFill lists them so you don't miss any.</p></details>
+      <details><summary>Can it fill demographic or legal questions?</summary><p>Yes, if you want it to. Answer them once, or approve an AI draft, and SmartFill fills them on your next application. Only passwords, card and ID numbers and one-time codes are off-limits.</p></details>
       <details><summary>Why does it ask to read and change data on all websites?</summary><p>Job applications live on thousands of different company and hiring sites, so SmartFill can't list them in advance. It reads forms inside your browser and changes them only when you ask it to fill.</p></details>
       <details><summary>Where can I try it safely?</summary><p>On the <a href="try.html">practice application</a>: a made-up company with the tricky widgets real sites use. Nothing you type leaves the page.</p></details>
     </div>
@@ -540,7 +540,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     } else if (phase === 'filled') {
       hero = `<p><b>11 filled and checked.</b> 2 questions need words your info doesn't have.</p><button class="btn" data-act="ask">Draft 2 with AI</button>`;
     } else if (phase === 'thinking') {
-      hero = `<p>Asking AI about 2 questions. Your contact details and sensitive questions are not sent.</p><button class="btn" disabled>Drafting…</button>`;
+      hero = `<p>Asking AI about 2 questions. Your contact details and secret fields are not sent.</p><button class="btn" disabled>Drafting…</button>`;
     } else if (phase === 'review') {
       hero = `<p><b>Check before filling.</b> Suggested by AI (sample answers). Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
         <div class="review">${ai.map(([t], i) => `<label for="rv-${i}">${esc(t)}</label>${i ? `<textarea id="rv-${i}" rows="4">${esc(drafts[i])}</textarea>` : `<input id="rv-${i}" value="${esc(drafts[i])}">`}`).join('')}</div>
@@ -548,7 +548,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     } else if (phase === 'aifill') {
       hero = `<p>Filling your approved answers…</p><button class="btn" disabled>Filling</button>`;
     } else if (phase === 'done') {
-      hero = `<p><b>2 questions</b> left for you below: they're the kind SmartFill never answers. Check the page, then press Submit yourself.</p><button class="btn" data-act="replay">Replay the demo</button>`;
+      hero = `<p><b>2 questions</b> left for you below. Answer them here or on the page, check everything, then press Submit yourself.</p><button class="btn" data-act="replay">Replay the demo</button>`;
     }
     hero += `<p class="note">SmartFill never submits. You review and press Submit.</p>`;
 
@@ -558,14 +558,14 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
       ready.map(([t, v], i) => (i < filled ? row('done', t, v) : '')).join('') +
       ai.map(([t], i) => (aiDone[i] ? row('done', t, aiDone[i]) : '')).join('');
     const leftRows = leftAi.map(([t]) => row('left', t, phase === 'review' ? 'to check' : '')).join('');
-    const yourRows = yours.map(([t, sel]) => row('yours', t, '', sel)).join('');
+    const yourRows = yours.map(([t, sel]) => row('left', t, '', sel)).join('');
     const doneCount = filled + aiDone.filter(Boolean).length;
 
     body.innerHTML =
       `<div class="hero-box">${hero}</div>` +
       group('Left for you', leftAi.length, leftRows, true, 'AI can draft these, or type your own answer.') +
       group('Ready to fill', pending ? 11 - filled : 0, readyRows) +
-      group('Only you can answer', yours.length, yourRows, true, 'Demographic and sign-off questions. Click one to find it on the page.') +
+      group('Your own answers', yours.length, yourRows, true, "Questions about you that your info doesn't cover yet. Answer once and SmartFill remembers.") +
       group('Filled', doneCount, doneRows, phase === 'done');
   }
 
@@ -598,7 +598,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         phase = 'done';
         yours.forEach(([, sel]) => $(sel).classList.add('warn'));
         if (!fast) page.scrollTo({ top: page.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
-        status.textContent = 'Found 2 questions only you can answer.';
+        status.textContent = 'Found 2 questions for you to answer.';
       } else if (act === 'discard') {
         phase = 'filled';
         status.textContent = 'Discarded. Type your own answers, or ask again.';

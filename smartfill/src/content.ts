@@ -65,6 +65,20 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
   let mutTimer: number | null = null;
   let internalWriteDepth = 0;
 
+  // Hard rule: nothing SmartFill does ever submits a form. Clicking a choice that happens to be a
+  // submit button (a <button> in a form defaults to type=submit) fires "submit": cancel it while
+  // SmartFill is writing and for a moment after, since page handlers may submit asynchronously.
+  // Attached again before every fill: document.open() (which some pages use) drops window listeners,
+  // and adding the same function twice is a no-op.
+  let guardUntil = 0;
+  const blockSubmit = (e: Event): void => {
+    if (internalWriteDepth > 0 || performance.now() < guardUntil) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  window.addEventListener('submit', blockSubmit, true);
+
   function setOutline(el: Element, outline: string): void {
     if (!(el instanceof HTMLElement)) return;
     if (!savedOutlines.has(el)) savedOutlines.set(el, el.style.outline || '');
@@ -118,6 +132,7 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       clearTimeout(mutTimer);
       mutTimer = null;
     }
+    window.addEventListener('submit', blockSubmit, true);
     internalWriteDepth++;
     try {
       let sensed = lastSense ?? sensePage();
@@ -228,6 +243,7 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       return { outcomes, snapshot: snap };
     } finally {
       internalWriteDepth--;
+      guardUntil = performance.now() + 2000;
     }
   }
 

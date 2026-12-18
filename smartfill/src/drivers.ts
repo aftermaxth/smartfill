@@ -1,6 +1,16 @@
 import { comboDisplayValue, isBoxVisible, MATH_WRAPPER_SEL, queryAllDeep, type SensedField } from './sense.ts';
-import { norm, valuesEquivalent } from './shared.ts';
+import { norm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
+
+/** Clicks for filling only: never the page's own Submit / Apply / Next button, whatever a value says. */
+function safeClick(el: HTMLElement): void {
+  const isSubmit =
+    (el instanceof HTMLButtonElement && el.type === 'submit') ||
+    (el instanceof HTMLInputElement && (el.type === 'submit' || el.type === 'image'));
+  const text = norm(el.textContent || (el as HTMLInputElement).value || el.getAttribute('aria-label') || '');
+  if (isSubmit && SUBMIT_CTA_RE.test(text)) throw new Error('Refused: that control submits the form');
+  el.click();
+}
 
 const BRIDGE_EVENT = '__sf_bridge_req__';
 const BRIDGE_RES_ATTR = 'data-sf-bridge-res';
@@ -333,7 +343,7 @@ const DRIVERS: Driver[] = [
         const b = cur() < n ? inc : dec;
         if (!b) break;
         const before = cur();
-        b.click();
+        safeClick(b);
         if (cur() === before) break; // hit a limit
       }
       return String(n);
@@ -391,7 +401,7 @@ const DRIVERS: Driver[] = [
         ((f.el as HTMLInputElement).type === 'checkbox' || ['checkbox', 'switch'].includes(f.el.getAttribute('role') ?? ''));
       if (isSingleCheckbox) {
         const cur = (f.el as HTMLInputElement).checked || f.el.getAttribute('aria-checked') === 'true';
-        if (cur !== yes) (f.el as HTMLElement).click();
+        if (cur !== yes) safeClick(f.el as HTMLElement);
         return;
       }
       // Prefer an exact option, then a whole-word match, so "No" never picks "Not applicable".
@@ -403,7 +413,7 @@ const DRIVERS: Driver[] = [
       const target = idx >= 0 ? members[idx] : null;
       if (!target) throw new NoMatchError(`No option matches "${val}"`);
       const already = (target as HTMLInputElement).checked || target.getAttribute('aria-checked') === 'true';
-      if (!already) (target as HTMLElement).click();
+      if (!already) safeClick(target as HTMLElement);
     },
   },
   {

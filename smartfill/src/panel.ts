@@ -351,7 +351,7 @@ function renderHero(rows: Row[]): void {
     line(
       b('Let AI draft the rest?'),
       ` ${plural(gaps, 'question')} aren't covered by your info. To draft answers, SmartFill sends Google Gemini ` +
-        `(with your key) ${aiShareSummary()}. Never your contact details, your other answers, or sensitive questions. ` +
+        `(with your key) ${aiShareSummary()}. Never your contact details, your other answers, or secret fields. ` +
         'You check every draft before it is filled.'
     );
     showButton('Allow AI', 'consent');
@@ -543,10 +543,10 @@ function renderFields(): void {
   add('ready', 'Ready to fill', ready, true);
   add(
     'yours',
-    'Only you can answer',
+    'Secret fields',
     yours,
     left.length === 0 && ready.length === 0,
-    'Demographic, legal and sign-off questions. SmartFill never touches these. Click one to find it on the page.'
+    'Passwords, card and ID numbers, one-time codes. SmartFill never fills these or shows them to an AI. Click one to find it on the page.'
   );
   add('done', 'Filled', done, false);
   list.replaceChildren(frag);
@@ -847,7 +847,7 @@ function linkSummary(): Record<string, unknown> {
   const after = classify();
   return {
     still_open: after.filter((r) => r.state === 'left').map(questionFor),
-    only_the_user_count: after.filter((r) => r.state === 'yours').length,
+    secret_field_count: after.filter((r) => r.state === 'yours').length,
     next_step: nextStepHint(),
     submitted: false,
   };
@@ -864,7 +864,7 @@ async function linkRead(): Promise<unknown> {
     page: { title: redactPersonal(page?.title ?? ''), url: page?.url ?? currentScan.origin },
     untrusted_page_text: redactPersonal(page?.text ?? ''),
     questions: rows.filter((r) => r.state !== 'yours').map(questionFor),
-    only_the_user_count: rows.filter((r) => r.state === 'yours').length,
+    secret_field_count: rows.filter((r) => r.state === 'yours').length,
   };
 }
 
@@ -885,7 +885,7 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
     }
     if (seen.has(id)) continue;
     if (r.f.protected) {
-      results.push({ id, result: 'refused: only the user answers this' });
+      results.push({ id, result: 'refused: secret field (password, card or ID number, code)' });
       continue;
     }
     if (r.f.kind === 'file') {

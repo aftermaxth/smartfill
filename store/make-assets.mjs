@@ -114,6 +114,8 @@ await ctx.route('https://careers.example.com/**', (route) =>
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
 const extId = new URL(sw.url()).host;
+// A port nothing listens on, so a chat link running for a real chat doesn't show up in the screenshots.
+await sw.evaluate(() => chrome.storage.local.set({ linkPort: 47395 }));
 
 const page = await ctx.newPage();
 await page.setViewportSize({ width: 879, height: 800 });
@@ -208,7 +210,7 @@ await compose('screenshot-3-filled.png');
 await page.bringToFront();
 await page.click('#next2');
 await panel.bringToFront();
-await panel.waitForFunction(() => document.querySelectorAll('.field-card.yours').length === 4, null, { timeout: 15000 });
+await panel.waitForFunction(() => document.querySelectorAll('.field-card.left').length === 4, null, { timeout: 15000 });
 await compose('screenshot-4-yours.png');
 
 await ctx.close();

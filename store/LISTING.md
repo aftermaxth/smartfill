@@ -1,8 +1,8 @@
-# Chrome Web Store listing: SmartFill 3.2.1
+# Chrome Web Store listing: SmartFill 3.3.0
 
 Everything to paste into the Developer Dashboard, tab by tab. Keep it in step with the code and `PRIVACY.md`.
 
-**Upload:** `dist/smartfill-3.2.1.zip` (made by `npm run dist`; `manifest.json` sits at the zip's root).
+**Upload:** `dist/smartfill-3.3.0.zip` (made by `npm run dist`; `manifest.json` sits at the zip's root).
 
 ## Order of work
 
@@ -22,7 +22,7 @@ Everything to paste into the Developer Dashboard, tab by tab. Keep it in step wi
 **Description** (one paragraph; the link is the demo site on GitHub Pages):
 
 ```
-SmartFill fills in job applications from information you type once, including the tricky parts that break normal autofill: dropdowns that load as you type, dates split into month, day and year, sliders, toggles and multi-step forms. Open the side panel, press Fill, and SmartFill checks that every answer stuck; anything it can't answer is listed for you and remembered for next time. It never submits a form, and it never fills demographic, legal or sign-off questions, passwords, government IDs or payment details. AI help is optional: use your own Gemini key or paste the questions into any chat AI, and you approve every answer before it's filled. Your info stays in Chrome on your computer, with no account and no tracking. See it in action and play the interactive demo at https://aftermaxth.github.io/smartfill/
+SmartFill fills in job applications from information you type once, including the tricky parts that break normal autofill: dropdowns that load as you type, dates split into month, day and year, sliders, toggles and multi-step forms. Open the side panel, press Fill, and SmartFill checks that every answer stuck; anything it can't answer is listed for you and remembered for next time. It never submits a form, and it never touches passwords, card or ID numbers, or one-time codes; every other question is yours to fill. AI help is optional: use your own Gemini key or paste the questions into any chat AI, and you approve every answer before it's filled. Your info stays in Chrome on your computer, with no account and no tracking. See it in action and play the interactive demo at https://aftermaxth.github.io/smartfill/
 ```
 
 **Category:** Productivity > Workflow & Planning (or Productivity > Tools; pick from the dashboard's list).

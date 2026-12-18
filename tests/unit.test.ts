@@ -159,7 +159,7 @@ test('PROTECTED_RE uses word boundaries for short sensitive keywords', () => {
   for (const ok of ['Trace width', 'Grace period', 'Long-term goal', 'Course credits', 'Embrace change', 'Done time', 'Prompts']) {
     assert.equal(PROTECTED_RE.test(ok), false, `"${ok}" should not be protected`);
   }
-  for (const bad of ['Race', 'Your SSN', 'Credit card', 'CVV', 'I accept the terms', 'SMS updates', 'One-time code', 'OTP', 'cc-number']) {
+  for (const bad of ['Your SSN', 'Credit card', 'CVV', 'One-time code', 'OTP', 'cc-number']) {
     assert.equal(PROTECTED_RE.test(bad), true, `"${bad}" should be protected`);
   }
 });
@@ -219,12 +219,16 @@ test('checkProposal: options allowlist, kinds, length caps, protected and file f
   assert.deepEqual(checkProposal(f({}), '  Hello\u200B world  '), { ok: true, value: 'Hello world' });
 });
 
-test('PROTECTED_RE covers ids, money, history and codes, but not ordinary skills', () => {
+test('PROTECTED_RE locks only secrets: credentials, codes, id numbers, money', () => {
   for (const s of ['Passport number', "Driver's license", 'Tax ID', 'EIN', 'IBAN', 'SWIFT code', 'Security question', "Mother's maiden name",
-    'Have you ever been convicted of a felony?', 'Citizenship', 'Verification code', 'MFA code', 'new-password', 'bday-month', 'cc-name', 'PIN']) {
+    'Verification code', 'MFA code', 'new-password', 'cc-name', 'PIN']) {
     assert.ok(PROTECTED_RE.test(s), s);
   }
-  for (const s of ['Experience with Swift', 'Pinterest profile', 'Spinning up services', 'Tinker projects', 'Description']) {
+  // Questions about the user are theirs to fill with SmartFill, not locked.
+  for (const s of ['Experience with Swift', 'Pinterest profile', 'Spinning up services', 'Tinker projects', 'Description',
+    'Gender', 'Sex', 'Race', 'Veteran status', 'Disability status', 'Citizenship', 'Have you ever been convicted of a felony?',
+    'Security clearance', 'I certify that the information is true', 'I accept the terms', 'SMS updates', 'Date of birth', 'bday-month',
+    'I request a reasonable accommodation', 'Have you ever served in the U.S. military?']) {
     assert.ok(!PROTECTED_RE.test(s), s);
   }
 });

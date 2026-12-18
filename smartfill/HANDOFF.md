@@ -137,6 +137,22 @@ Built around one user: someone applying to many jobs who wants to type their inf
 * **Extension hardening (P0-9).** Every `runtime.onMessage` handler checks `sender.id` (and `sender.tab` / `sender.origin` as appropriate); explicit `content_security_policy` (`script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`, `connect-src` limited to Google's API and the local link); the panel builds all DOM with `h()` (no `innerHTML`); bridge/page ids use `crypto.randomUUID()`.
 * **Distribution (P0-1..3).** `.gitignore` adds `dist/`, `*.zip`, `.env*`. `node build.mjs --dist` writes a clean `dist/smartfill/` (bundles with `__SF_DEV__=false`, HTML, CSS, a manifest whose `connect-src` allows only port 47321; no sources, notes, test page or keys). `chat-link/package.json` (zero dependencies, `files` allowlist, `bin`, `private: true` until release) with `check-release.mjs` refusing to publish without `PUBLISHED_EXTENSION_ID` and a license, plus a lockfile for `npm ci`; `.github/workflows/publish-chat-link.yml` is a Trusted Publishing (OIDC + provenance) template.
 
+### 3.3.0: only secrets are locked; never-submit is enforced
+
+Product decision (December 2026): sensitive questions (gender/sex, race, veteran, disability, citizenship, clearance,
+military, consent, "I certify") are no longer locked. They are ordinary questions: listed for the user, fillable from
+saved answers, visible to the chat AI and Gemini, and AI answers still need the user's approval. `PROTECTED_RE` now
+covers only secrets: passwords and security questions, one-time codes and CAPTCHAs, SSN/tax/passport/licence ids, and
+card and bank numbers. The panel's group is "Secret fields"; the chat link reports `secret_field_count`.
+
+Never submit: `content.ts` cancels any `submit` event while SmartFill writes and for 2 s after (re-attached before
+every fill, since `document.open()` drops window listeners), and `drivers.ts` `safeClick` refuses a submit-type
+control whose text looks like Submit/Apply/Next. Test 7 checks a choice that is also a submit button.
+
+Release: the store version in review (3.2.1) still locks sensitive questions and its listing, privacy gist and
+data-use answers describe that. When shipping 3.3.0, update the privacy policy gist from `PRIVACY.md`, paste the new
+description from `store/LISTING.md`, and upload the new screenshots.
+
 ### Security status against SECURITY_RESEARCH.md
 
 | Item | Status |

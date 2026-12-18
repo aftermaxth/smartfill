@@ -53,7 +53,7 @@
       <fieldset class="box">
         <legend>AI help (optional)</legend>
         <p class="help">With a free Gemini key, SmartFill can draft answers to questions your info doesn't cover. You check every draft before it is filled.</p>
-        <p class="help"><b>Sent to Google Gemini</b> (only with your key and OK): the text and choices of those questions, your notes for AI, your work and education info, and notes you approved from your chat AI. Desired salary only if you allow it below. <b>Never sent:</b> contact details, your other answers, sensitive questions, or anything typed on the page.</p>
+        <p class="help"><b>Sent to Google Gemini</b> (only with your key and OK): the text and choices of those questions, your notes for AI, your work and education info, and notes you approved from your chat AI. Desired salary only if you allow it below. <b>Never sent:</b> contact details, your other answers, secret fields, or anything typed on the page.</p>
         <div class="ai-grid">
           <div class="fld"><label for="ai-key">Gemini API key</label><input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."></div>
           <div class="fld"><label for="ai-model">Model</label>
@@ -76,7 +76,7 @@
 
       <fieldset class="box">
         <legend>Chat AI link (optional)</legend>
-        <p class="help">Lets a chat AI such as Claude read the open application and suggest answers. <b>Shared with it:</b> question texts and choices, and the page's visible text with your contact details blanked out. <b>Never shared:</b> your saved info, answers already on the page, or sensitive questions. You approve every answer.</p>
+        <p class="help">Lets a chat AI such as Claude read the open application and suggest answers. <b>Shared with it:</b> question texts and choices, and the page's visible text with your contact details blanked out. <b>Never shared:</b> your saved info, answers already on the page, or secret fields (passwords, card and ID numbers, codes). You approve every answer.</p>
         <p id="link-state" class="help"></p>
         <div class="row"><button id="unlink-btn" class="btn" type="button" hidden>Unlink chat AI</button></div>
       </fieldset>

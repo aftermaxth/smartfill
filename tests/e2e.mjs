@@ -446,7 +446,16 @@ async function run() {
         <label><input type="radio" name="reloc" value="na">Not applicable</label>
         <label><input type="radio" name="reloc" value="no">No</label>
       </fieldset>
+      <form id="segform">
+        <div role="radiogroup" aria-label="Willing to travel"><button role="radio" aria-checked="false">Yes</button><button role="radio" aria-checked="false">No</button></div>
+      </form>
       <script>
+        // These <button>s have no type, so in a form they are submit buttons: clicking one submits the form.
+        window.__segSubmitted = 0;
+        document.getElementById('segform').addEventListener('submit', (e) => { e.preventDefault(); window.__segSubmitted++; });
+        for (const b of document.querySelectorAll('#segform button')) b.addEventListener('click', () => {
+          for (const o of document.querySelectorAll('#segform button')) o.setAttribute('aria-checked', String(o === b));
+        });
         for (const id of ['h1', 'h2']) {
           const sr = document.getElementById(id).attachShadow({ mode: 'open' });
           sr.innerHTML = '<fieldset><legend>Shift ' + id + '</legend><label><input type="radio" name="shift" value="day">Day</label><label><input type="radio" name="shift" value="night">Night</label></fieldset>';
@@ -460,18 +469,24 @@ async function run() {
         { match: 'Shift', value: 'Night' },
         { match: 'Relocate', value: 'No' },
         { match: 'Trace width', value: '0.25' },
+        { match: 'Willing to travel', value: 'Yes' },
       ],
     });
     await panel.bringToFront();
     await panel.locator('#go').click();
-    await panel.waitForFunction(() => /^VERIFIED \(4\)/.test(document.querySelector('#out')?.textContent || ''));
+    await panel.waitForFunction(() => /^VERIFIED \(5\)/.test(document.querySelector('#out')?.textContent || ''));
+    assert.deepEqual(
+      await page.evaluate(() => [document.querySelector('#segform [aria-checked="true"]')?.textContent, window.__segSubmitted]),
+      ['Yes', 0],
+      'a choice that is also a submit button is chosen without submitting the form'
+    );
     const regress = await page.evaluate(() => ({
       shifts: ['h1', 'h2'].map((id) => document.getElementById(id).shadowRoot.querySelector('input:checked')?.value ?? null),
       reloc: document.querySelector('input[name="reloc"]:checked')?.value ?? null,
       trace: document.getElementById('trace').value,
     }));
     assert.deepEqual(regress, { shifts: ['night', 'night'], reloc: 'no', trace: '0.25' });
-    console.log('[PASS] Test 7: Regressions (shadow radio groups, whole-word choice, protected word boundaries)');
+    console.log('[PASS] Test 7: Regressions (shadow radio groups, whole-word choice, submit-button choices, secret word boundaries)');
 
     // === TEST 8: Job application journey (My info -> fill 3 steps -> answer -> remembered) ===
     await setPanelConfig({ vars: {}, rules: [] });
@@ -532,8 +547,10 @@ async function run() {
     assert.equal(await page.locator('#why').inputValue(), 'Your robots are the most reliable.');
     await page.locator('#next2').click();
 
-    // Step 3: only protected questions; nothing to fill, nothing touched, nothing submitted.
-    await panel.waitForFunction(() => document.querySelectorAll('.field-card.yours').length === 4, null, { timeout: 8000 });
+    // Step 3: self-identification questions are the user's to answer (My info has nothing for them);
+    // they're listed, not locked, and nothing is touched or submitted.
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card.left').length === 4, null, { timeout: 8000 });
+    assert.equal(await panel.locator('.field-card.yours').count(), 0, 'only secret fields are locked');
     assert.equal(await panel.locator('#go').isHidden(), true);
     assert.deepEqual(
       await page.evaluate(() => [gen.value, race.value, cert.checked, window.__submitted || 0]),
@@ -689,15 +706,19 @@ async function run() {
       }
 
       await page.locator('#next2').click();
-      await panel.waitForFunction(() => document.querySelectorAll('.field-card.yours').length === 4, null, { timeout: 8000 });
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card.left').length === 4, null, { timeout: 8000 });
       const step3 = await tool('smartfill_read_application');
-      assert.equal(step3.only_the_user_count, 4);
-      assert.ok(!/gender|race|veteran|certify/i.test(JSON.stringify(step3.questions)), 'sensitive questions are not shown to the chat AI');
-      const genderId = await panel.locator('.field-card.yours', { hasText: 'Gender' }).getAttribute('data-field-id');
-      const refused = await tool('smartfill_fill_answers', { answers: [{ id: genderId, answer: 'Female' }] });
-      assert.match(refused.results[0].result, /^refused/);
-      assert.ok(!JSON.stringify(refused).includes('Gender'));
-      assert.equal(await page.locator('#gen').inputValue(), '');
+      assert.equal(step3.secret_field_count, 0);
+      const gender = step3.questions.find((q) => q.question === 'Gender');
+      assert.ok(gender && gender.options.includes('Female'), 'self-identification questions are available to the chat AI');
+      // Still only with the user's approval, and never submitted.
+      const genderCall = tool('smartfill_fill_answers', { answers: [{ id: gender.id, answer: 'Female' }] });
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer', null, { timeout: 10000 });
+      assert.equal(await page.locator('#gen').inputValue(), '', 'nothing is filled before approval');
+      await panel.locator('#go').click();
+      assert.equal((await genderCall).results[0].result, 'filled');
+      assert.equal(await page.locator('#gen').inputValue(), 'Female');
+      assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
 
       // Notes for later pages also need approval.
       const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });
@@ -733,7 +754,7 @@ async function run() {
       await page.waitForFunction(() => document.getElementById('fav').value === 'Curiosity', null, { timeout: 8000 });
       assert.equal(await page.locator('#cnt').inputValue(), '', 'a value outside the options is refused');
       assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
-      console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, protected refusal, pasted reply)');
+      console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, secret-field rule, pasted reply)');
     } finally {
       link.kill();
     }

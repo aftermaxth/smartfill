@@ -2,8 +2,9 @@
 
 A Chrome extension that fills in job applications from information you type once, including the parts that break
 normal autofill: dropdowns that load as you type, dates split into month, day and year, sliders, toggles, tag inputs,
-forms inside frames and multi-step applications. It checks that every answer stuck, never submits a form, and never
-fills demographic, legal or sign-off questions.
+forms inside frames and multi-step applications. It checks that every answer stuck and never submits a form. Every question
+can be filled, with your approval for anything an AI suggests; only secrets (passwords, card and ID numbers,
+one-time codes) are never touched.
 
 **Try the demo:** https://aftermaxth.github.io/smartfill/ (a playable demo, plus a practice application to try the
 real extension on).
@@ -25,7 +26,7 @@ SmartFill is on its way to the Chrome Web Store. Until then, load it from this r
 - **Press Fill.** SmartFill finds the questions on the page (including shadow DOM and iframes), fills what it knows
   with a driver for each kind of widget, and reads every field back to make sure the answer stuck.
 - **Answer what's left.** Questions it can't answer are listed for you; answers you type are remembered for next
-  time. Sensitive questions are only pointed out, never filled.
+  time. Secret fields (passwords, card and ID numbers, one-time codes) are only pointed out, never filled.
 - **Optional AI.** Your own Google Gemini key drafts answers to open questions, or "Ask a chat AI" copies them for any
   chat assistant. Every AI answer is shown to you for approval before anything is filled. The optional
   [chat link](chat-link/README.md) connects an MCP client such as Claude to the panel.

@@ -20,23 +20,19 @@ export function assertFreeTierModel(model?: string): string {
   return m;
 }
 
-// Short keywords carry word boundaries so ordinary labels ("Trace width", "Long-term goal",
-// "Grace period", "Course credits") are not mistaken for sensitive fields.
+// Secret fields: the only ones SmartFill never fills and never shows to any AI. Every other question,
+// including demographic, legal and sign-off ones, is the user's to fill with SmartFill if they choose
+// (AI answers still wait for their approval). Short keywords carry word boundaries so ordinary labels
+// ("Spinning up services", "Experience with Swift") are not mistaken for secrets.
 export const PROTECTED_RE = new RegExp(
   [
     // Credentials and one-time codes
     String.raw`password|passcode|new-password|current-password|\bpin\b|security question|maiden name`,
     String.raw`\bone.?time\b|\botp\b|\b2fa\b|\bmfa\b|\btotp\b|verification code|captcha`,
-    // Government ids and money
+    // Government id numbers and money
     String.raw`\bssn\b|social security|tax.?id|\b(tin|ein|itin)\b|passport|driver'?s?.?licen[cs]e|national.?id`,
     String.raw`credit ?card|card number|\bcc-(number|csc|exp|name|type|given-name|family-name)|\bcvv\b|\bcvc\b`,
     String.raw`routing|account number|\biban\b|swift.?(code|bic)|\bbic\b`,
-    // Demographic / EEO and personal history
-    String.raw`gender|\brace\b|ethnic|veteran|disabilit|sexual|pronoun|citizenship|criminal|felon|convict`,
-    String.raw`date of birth|birth ?date|\bdob\b|\bbday`,
-    // Consent and sign-off
-    String.raw`consent|i agree|\bterms\b|\bsms\b|text message|background check|clearance`,
-    String.raw`i certify|i attest|i acknowledge|i confirm that|signature|e-?sign`,
   ].join('|'),
   'i'
 );
@@ -161,7 +157,7 @@ export type ProposalCheck = { ok: true; value: string } | { ok: false; reason: s
  * checkboxes true/false; dates YYYY-MM-DD; numbers numeric; bounded length.
  */
 export function checkProposal(f: FieldIR, raw: unknown): ProposalCheck {
-  if (f.protected) return { ok: false, reason: 'only the user answers this' };
+  if (f.protected) return { ok: false, reason: 'secret field' };
   if (f.kind === 'file') return { ok: false, reason: 'the user uploads files' };
   const v = cleanText(typeof raw === 'string' ? raw : raw == null ? '' : String(raw)).trim();
   if (!v) return { ok: false, reason: 'empty answer' };

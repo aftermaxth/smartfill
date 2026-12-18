@@ -41,8 +41,7 @@ the button to draft answers, SmartFill sends Google:
 - your API key, to authenticate the request.
 
 It never sends your contact details, your saved answers, answers already on the page, the page's other text,
-or sensitive questions (passwords, government ids, payment details, demographic and disability questions,
-consent and signature questions). Google processes the request under its own terms and privacy policy for the
+or secret fields (passwords, card, bank and government ID numbers, one-time codes and CAPTCHAs). Google processes the request under its own terms and privacy policy for the
 Gemini API. Suggested answers are shown to you first; nothing is filled until you approve it.
 
 ### 2. A chat AI through the SmartFill link (optional)
@@ -53,9 +52,9 @@ the one-time code it shows you. While linked, and when the chat AI asks, SmartFi
 - the questions on the current page (text, type, choices, and whether each still needs an answer);
 - the page's visible text, usually the job posting, with your email address, phone number and the contact details
   from My info blanked out;
-- the number of sensitive questions, but not what they say.
+- the number of secret fields (passwords, card, bank and ID numbers, codes), but not what they say.
 
-It never gives the chat AI your saved info, the values already in the form, or anything about sensitive questions.
+It never gives the chat AI your saved info, the values already in the form, or anything about secret fields.
 Answers the chat AI suggests are shown to you first; nothing is filled until you approve it. The link runs only
 on your own computer (`127.0.0.1`); what the chat AI does with the information is covered by that AI provider's
 terms and privacy policy.
