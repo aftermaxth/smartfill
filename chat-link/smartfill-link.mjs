@@ -32,7 +32,9 @@ const PORT = Number(process.env.SMARTFILL_LINK_PORT || 47321);
 // SmartFill's Chrome Web Store id: only that extension can ever connect.
 // SMARTFILL_EXTENSION_ID overrides it for an unpacked development build, which has a different id.
 const PUBLISHED_EXTENSION_ID = 'bfbbhglppelhiagpaddmbhmiecmndpah';
-const PIN_ID = (process.env.SMARTFILL_EXTENSION_ID || PUBLISHED_EXTENSION_ID).trim();
+// Ignore anything that isn't a real id: an empty setting, or a placeholder a host left unfilled.
+const DEV_ID = (process.env.SMARTFILL_EXTENSION_ID ?? '').trim();
+const PIN_ID = /^[a-p]{32}$/.test(DEV_ID) ? DEV_ID : PUBLISHED_EXTENSION_ID;
 const PANEL_WAIT_MS = 8000; // how long a tool call waits for the side panel to pick it up
 const TOOL_TIMEOUT_MS = 100000; // the panel may wait up to 60 s for the user's approval
 const POLL_HOLD_MS = 25000;

@@ -7,6 +7,14 @@ checks it stuck, and its small built-in AI (optional Gemini key) covers anything
 
 ## Set up (once)
 
+Claude Desktop, the easy way: **Settings → Extensions → Advanced settings → Install unpacked extension**, and pick
+this `chat-link` folder. Its `manifest.json` makes it a Claude Desktop extension, so there's no config file to edit.
+If you use an unpacked copy of SmartFill, paste that copy's id into the extension's setting; leave it empty for the
+Chrome Web Store version.
+
+Or add it by hand.
+
+
 Claude Code:
 
     claude mcp add --scope user smartfill -- node "<path-to-repo>/chat-link/smartfill-link.mjs"
