@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const LINK_PORT = Number(process.env.SMARTFILL_LINK_PORT || 47321);
+// Its own port, so a SmartFill link already running for a real chat (on 47321) doesn't get in the way.
+const LINK_PORT = Number(process.env.SMARTFILL_TEST_LINK_PORT || 47398);
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const EXT_DIR = resolve(ROOT, 'smartfill');
 const FIX_DIR = resolve(ROOT, 'tests/fixtures');
@@ -123,6 +125,7 @@ async function run() {
     if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10000 });
     const extId = new URL(sw.url()).host;
     assert.ok(extId, 'Extension service worker did not start');
+    await sw.evaluate((p) => chrome.storage.local.set({ linkPort: p }), LINK_PORT);
 
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`page:${e.message}`));
@@ -633,6 +636,29 @@ async function run() {
       const skills = app.questions.find((q) => /skills/i.test(q.question));
       assert.equal(skills.status, 'needs answer');
       assert.ok(!JSON.stringify(app).includes('ada@example.com'), 'contact details must not go to the chat AI');
+
+      // A second chat starts its own copy of the link: it can't have the port, so it relays through this one.
+      const link2 = spawn(process.execPath, [resolve('chat-link/smartfill-link.mjs')], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT), SMARTFILL_EXTENSION_ID: extId },
+      });
+      try {
+        const out2 = createInterface({ input: link2.stdout });
+        const reply2 = new Promise((res) => out2.on('line', (l) => JSON.parse(l).id === 2 && res(JSON.parse(l))));
+        link2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-2', version: '1' } } }) + '\n');
+        link2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'smartfill_read_application', arguments: {} } }) + '\n');
+        const r2 = (await reply2).result;
+        assert.ok(!r2.isError, `second chat reads through the first: ${r2.content[0].text}`);
+        assert.ok(JSON.parse(r2.content[1].text).untrusted_page_text.includes('Acme'));
+      } finally {
+        link2.kill();
+      }
+      // The relay takes only other copies of the link: no secret, or any Origin, is refused.
+      const relayNoSecret = await fetch(`${linkUrl}/relay`, { method: 'POST', body: '{}' });
+      assert.equal(relayNoSecret.status, 403);
+      const secret = readFileSync(join(homedir(), '.smartfill-link', `relay-${LINK_PORT}`), 'utf8');
+      const relayFromPage = await fetch(`${linkUrl}/relay`, { method: 'POST', headers: { Origin: 'https://evil.example', 'X-SmartFill-Relay': secret }, body: '{}' });
+      assert.equal(relayFromPage.status, 403);
 
       // Answers wait for the user's approval in the panel; nothing touches the page before that.
       const fillCall = tool('smartfill_fill_answers', {

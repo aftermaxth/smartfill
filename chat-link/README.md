@@ -12,6 +12,10 @@ this `chat-link` folder. Its `manifest.json` makes it a Claude Desktop extension
 If you use an unpacked copy of SmartFill, paste that copy's id into the extension's setting; leave it empty for the
 Chrome Web Store version.
 
+Several chats can have the link on at once. Each starts its own copy of this program; the first one gets the
+port and talks to the panel, and the others pass their calls through it. If that chat closes, the next call from
+another chat takes over. After updating this folder, install it again in Claude Desktop so it uses the new copy.
+
 Or add it by hand.
 
 

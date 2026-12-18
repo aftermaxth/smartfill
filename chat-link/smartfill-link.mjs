@@ -21,11 +21,18 @@
  *  - The panel only trusts this process after it proves it holds the token (HMAC over a fresh
  *    client nonce at /link/hello), so another program squatting on the port can't pose as the link.
  *  - Tool arguments are validated against each tool's inputSchema before anything is forwarded.
+ *  - Several chats at once: each chat starts its own copy of this program, and only the first gets the
+ *    port. The others hand their tool calls to it at /link/relay, which takes no Origin (browsers always
+ *    send one) and a random secret that the port owner writes to ~/.smartfill-link/relay-<port>, readable
+ *    only by this user. If the owner quits, the next tool call from another copy takes the port over.
  *
  * Zero dependencies. Node 18+. Works the same on Windows, macOS and Linux.
  */
 import http from 'node:http';
 import process from 'node:process';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const PORT = Number(process.env.SMARTFILL_LINK_PORT || 47321);
@@ -41,7 +48,8 @@ const POLL_HOLD_MS = 25000;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_PAIR_ATTEMPTS = 5;
 const MAX_BODY = 2_000_000;
-const VERSION = '3.2.0';
+const VERSION = '3.2.2';
+const RELAY_FILE = join(homedir(), '.smartfill-link', `relay-${PORT}`);
 
 const log = (...a) => process.stderr.write(`[smartfill-link] ${a.join(' ')}\n`);
 
@@ -54,6 +62,9 @@ let pairedOrigin = null; // the chrome-extension:// origin that paired
 let pairing = null; // { code: '12345678', expires, attempts }
 let lastPanelSeen = 0;
 let listenError = '';
+let listening = false; // this copy owns the port and talks to the panel itself
+let relaySecret = null; // while listening: the secret other copies use at /link/relay
+class RelayError extends Error {}
 
 function currentCode() {
   if (!pairing || Date.now() > pairing.expires) {
@@ -177,6 +188,7 @@ function readJson(req, limit) {
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   const host = String(req.headers.host || '');
+  if (req.url === '/link/relay') return handleRelay(req, res, host);
   // Checked before any body is read.
   if (!new RegExp(`^(127\\.0\\.0\\.1|localhost):${PORT}$`).test(host) || !originOk(origin)) {
     res.writeHead(403);
@@ -280,14 +292,102 @@ const server = http.createServer(async (req, res) => {
   res.end();
 });
 
-server.on('error', (e) => {
-  listenError =
-    e.code === 'EADDRINUSE'
-      ? `Port ${PORT} is busy: another SmartFill link is probably running (close the other chat session or set SMARTFILL_LINK_PORT).`
-      : `SmartFill link could not start: ${e.message}`;
-  log(listenError);
+/* ---------- several chats: one copy owns the port, the others relay through it ---------- */
+
+async function handleRelay(req, res, host) {
+  const reply = (body) => {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  const hostOk = new RegExp(`^(127\\.0\\.0\\.1|localhost):${PORT}$`).test(host);
+  // Browsers always send Origin on a POST, so a request with one is never another copy of this program.
+  if (req.method !== 'POST' || req.headers.origin || !hostOk || !relaySecret || !safeEqual(req.headers['x-smartfill-relay'] ?? '', relaySecret)) {
+    res.writeHead(403);
+    return res.end();
+  }
+  const body = await readJson(req, MAX_BODY);
+  const tool = TOOLS.find((t) => t.name === body?.name);
+  const bad = tool ? validate(tool.inputSchema, body.args ?? {}, 'arguments') : 'unknown tool';
+  if (bad) return reply({ ok: false, message: `Invalid arguments: ${bad}` });
+  try {
+    reply({ ok: true, out: await callPanel(tool.name.replace(/^smartfill_/, ''), body.args ?? {}) });
+  } catch (e) {
+    reply({ ok: false, message: e instanceof NeedsPairing ? pairingMessage() : e.message });
+  }
+}
+
+function becomeOwner() {
+  listening = true;
+  listenError = '';
+  relaySecret = randomBytes(32).toString('hex');
+  try {
+    mkdirSync(join(homedir(), '.smartfill-link'), { recursive: true, mode: 0o700 });
+    writeFileSync(RELAY_FILE, relaySecret, { mode: 0o600 });
+  } catch (e) {
+    log(`other chats can't share this link: ${e.message}`);
+  }
+  log(`listening on 127.0.0.1:${PORT}`);
+}
+process.on('exit', () => {
+  try {
+    if (relaySecret && readFileSync(RELAY_FILE, 'utf8') === relaySecret) unlinkSync(RELAY_FILE);
+  } catch {
+    /* already gone */
+  }
 });
-server.listen(PORT, '127.0.0.1', () => log(`listening on 127.0.0.1:${PORT}`));
+
+let listenAttempt = null;
+function listen() {
+  if (listening) return Promise.resolve(true);
+  listenAttempt ??= new Promise((done) => {
+    const ok = () => (off(), becomeOwner(), done(true));
+    const fail = (e) => {
+      off();
+      listenError =
+        e.code === 'EADDRINUSE'
+          ? `Port ${PORT} is in use and no SmartFill link answered on it, so another program may be using it. ` +
+            'Close that program, or set SMARTFILL_LINK_PORT here and linkPort in SmartFill to another port.'
+          : `SmartFill link could not start: ${e.message}`;
+      if (e.code !== 'EADDRINUSE') log(listenError);
+      done(false);
+    };
+    const off = () => (server.off('listening', ok), server.off('error', fail));
+    server.once('listening', ok);
+    server.once('error', fail);
+    server.listen(PORT, '127.0.0.1');
+  }).finally(() => (listenAttempt = null));
+  return listenAttempt;
+}
+const started = listen();
+
+/** Another chat's copy owns the port: hand it the call. If none answers, take the port over. */
+async function viaOwner(name, args) {
+  let secret = '';
+  try {
+    secret = readFileSync(RELAY_FILE, 'utf8').trim();
+  } catch {
+    /* no owner has written one */
+  }
+  if (secret) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/link/relay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SmartFill-Relay': secret },
+        body: JSON.stringify({ name, args }),
+        signal: AbortSignal.timeout(TOOL_TIMEOUT_MS + 5000),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        if (j.ok) return j.out;
+        throw new RelayError(j.message);
+      }
+    } catch (e) {
+      if (e instanceof RelayError) throw e;
+    }
+  }
+  if (await listen()) return callPanel(name.replace(/^smartfill_/, ''), args);
+  throw new Error(listenError);
+}
 
 /* =========================================================================
    Chat side: MCP (JSON-RPC 2.0, newline-delimited over stdio)
@@ -451,7 +551,8 @@ async function handle(msg) {
           break;
         }
         try {
-          const out = await callPanel(name.replace(/^smartfill_/, ''), args);
+          await started;
+          const out = listening ? await callPanel(name.replace(/^smartfill_/, ''), args) : await viaOwner(name, args);
           const content = [{ type: 'text', text: JSON.stringify(out, null, 2) }];
           if (name === 'smartfill_read_application') content.unshift({ type: 'text', text: UNTRUSTED_NOTE });
           result = { content };
