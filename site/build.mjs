@@ -7,7 +7,7 @@
  *   site/try.html        the practice application (tests/fixtures/job-application.html with a banner)
  *   site/privacy.html    PRIVACY.md as a page
  *
- * site/index.html is written by hand.
+ * site/index.html and site/agent.html (the chat link guide) are written by hand.
  */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
