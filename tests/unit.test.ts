@@ -9,6 +9,8 @@ import {
   FREE_TIER_MODELS,
   memoryKey,
   PROTECTED_RE,
+  ctaRole,
+  looksLikeLastStep,
   signatureOf,
   tokenize,
   valuesEquivalent,
@@ -231,6 +233,23 @@ test('PROTECTED_RE locks only secrets: credentials, codes, id numbers, money', (
     'I request a reasonable accommodation', 'Have you ever served in the U.S. military?']) {
     assert.ok(!PROTECTED_RE.test(s), s);
   }
+});
+
+test('ctaRole: Next moves on, anything that submits is final, the rest is left alone', () => {
+  for (const t of ['Next', 'Continue', 'Save and Continue', 'Save & Next', 'Next ›', 'Proceed', 'Review', 'Go to next step', '→']) {
+    assert.equal(ctaRole(t), 'next', t);
+  }
+  for (const t of ['Submit', 'Submit application', 'Save and submit', 'Submit and save', 'Continue to submit', 'Apply', 'Apply now',
+    'Finish', 'Complete application', 'Send application', 'Done', 'Sign and submit', 'I agree and continue']) {
+    assert.equal(ctaRole(t), 'final', t);
+  }
+  for (const t of ['Save', 'Save draft', 'Back', 'Previous', 'Cancel', 'Upload resume']) {
+    assert.equal(ctaRole(t), 'other', t);
+  }
+  assert.equal(looksLikeLastStep('Application · Step 3 of 3'), true);
+  assert.equal(looksLikeLastStep('Step 4/4'), true);
+  assert.equal(looksLikeLastStep('Step 2 of 3'), false);
+  assert.equal(looksLikeLastStep('Three steps to apply'), false);
 });
 
 test('cleanText strips invisible and bidi-override characters', () => {

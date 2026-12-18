@@ -5,6 +5,7 @@ import {
   geminiEndpoint,
   highlightField,
   inspectTab,
+  nextPageTab,
   pageTextTab,
   resolveWithAi,
   scanTab,
@@ -268,12 +269,23 @@ function renderHeader(): void {
   meta.title = currentScan.origin;
 }
 
-/** What the page wants next, from the buttons SmartFill can see (never clicked by it). */
+/** A clear Next / Continue button SmartFill may press (never a final Submit). */
+function hasNextButton(): boolean {
+  return (currentScan?.frames.flatMap((f) => f.ctas) ?? []).some((c) => c.role === 'next' && !c.disabled);
+}
+
+/** What the page wants next, from the buttons SmartFill can see. */
 function nextStepHint(): string {
   const ctas = currentScan?.frames.flatMap((f) => f.ctas) ?? [];
-  if (ctas.some((c) => /^(next|continue)\b/i.test(c.text))) return 'Check the page, then press Next. SmartFill picks up the next step by itself.';
-  if (ctas.some((c) => /submit|apply|finish|confirm/i.test(c.text))) return 'Check the page, then press Submit yourself.';
+  if (hasNextButton()) return 'Check the page, then go to the next page. SmartFill picks up the next step by itself.';
+  if (ctas.some((c) => c.role === 'final')) return 'Check the page, then press Submit yourself.';
   return 'Check the page before you submit.';
+}
+
+async function goNext(): Promise<void> {
+  const r = await nextPageTab(currentScan?.tabId);
+  if (r.ok) setStatus(`Pressed "${r.clicked}". Looking at the next page...`, 'ok');
+  else setStatus(r.reason ?? "Couldn't find the way to the next page.", 'error');
 }
 
 const SOURCE_NAME: Record<ReviewSource, string> = {
@@ -296,15 +308,16 @@ function renderHero(rows: Row[]): void {
   const box = $<HTMLDivElement>('review');
   if (!headline || !go || !second || !box) return;
   const line = (...kids: Kid[]) => headline.replaceChildren(...(kids.filter(Boolean) as (Node | string)[]));
-  const showButton = (label: string, mode: 'fill' | 'info' | 'approve' | 'consent') => {
+  const showButton = (label: string, mode: 'fill' | 'info' | 'approve' | 'consent' | 'next') => {
     go.hidden = false;
     go.textContent = label;
     go.dataset.mode = mode;
     go.disabled = busyCount > 0;
   };
-  const showSecond = (label: string) => {
+  const showSecond = (label: string, mode = '') => {
     second.hidden = false;
     second.textContent = label;
+    second.dataset.mode = mode;
     second.disabled = busyCount > 0;
   };
   go.hidden = true;
@@ -389,8 +402,13 @@ function renderHero(rows: Row[]): void {
     return;
   }
   const todo = left + yours;
-  if (todo) line(b(plural(todo, 'question')), ` left for you below. ${nextStepHint()}`);
-  else line(b('All filled.'), ` ${nextStepHint()}`);
+  if (todo) {
+    line(b(plural(todo, 'question')), ` left for you below. ${nextStepHint()}`);
+    if (hasNextButton()) showSecond('Next page', 'next');
+  } else {
+    line(b('All filled.'), ` ${nextStepHint()}`);
+    if (hasNextButton()) showButton('Next page', 'next');
+  }
 }
 
 function card(r: Row): HTMLElement {
@@ -947,6 +965,14 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
   return { status: 'reviewed by the user', results, ...linkSummary() };
 }
 
+/** Chat AI: go to the next page of the form. Never a final Submit (the page script refuses those). */
+async function linkNext(): Promise<unknown> {
+  const r = await nextPageTab(currentScan?.tabId);
+  if (!r.ok) return { result: `refused: ${r.reason}` };
+  setStatus(`Your chat AI pressed "${r.clicked}".`, 'ok');
+  return { result: `pressed "${r.clicked}"`, next: 'Call smartfill_read_application to see the new page.' };
+}
+
 async function linkContext(args: Record<string, unknown>): Promise<unknown> {
   const text = cleanText(String(args.text ?? ''), 20000).trim();
   if (!text) return { status: 'nothing to save' };
@@ -1215,6 +1241,7 @@ async function init(): Promise<void> {
     const mode = $('go')?.dataset.mode;
     if (mode === 'info') return showView('info');
     if (mode === 'approve') return void approveReview();
+    if (mode === 'next') return void withBusy('go', 'Going to the next page...', goNext);
     if (mode === 'consent') {
       cfg.aiConsentAt = Date.now();
       consentAsk = false;
@@ -1225,6 +1252,7 @@ async function init(): Promise<void> {
     withBusy('go', 'Filling...', fillAll);
   });
   $('second')?.addEventListener('click', () => {
+    if ($('second')?.dataset.mode === 'next') return void withBusy('second', 'Going to the next page...', goNext);
     if (review) return discardReview();
     if (consentAsk) {
       consentAsk = false;
@@ -1307,7 +1335,7 @@ async function init(): Promise<void> {
 
   // The chat link: pairing by one-time code, then requests from the chat AI.
   link = startChatLink(
-    { read_application: linkRead, fill_answers: linkFill, set_context: linkContext },
+    { read_application: linkRead, fill_answers: linkFill, set_context: linkContext, next_page: linkNext },
     (s) => {
       linkStatus = s;
       if (s === 'linked') setStatus('Linked to your chat AI.', 'ok');

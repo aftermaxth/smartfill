@@ -522,7 +522,9 @@ async function run() {
     const s1 = await fillStep(6);
     assert.ok(s1.includes('FAILED (0)'), s1);
     assert.equal(await panel.locator('.field-card.left', { hasText: 'Resume' }).count(), 1, 'resume upload must be left to the user');
-    await page.locator('#next1').click();
+    // The panel offers the form's own Next button, and presses only that.
+    await panel.waitForFunction(() => document.querySelector('#second')?.textContent === 'Next page' && !document.querySelector('#second').hidden);
+    await panel.locator('#second').click();
 
     // Step 2 appears; auto-watch finds it. Stepper, segmented radio, switch, 3-select date, slider, react-select, RTE, radios.
     const s2 = await fillStep(11);
@@ -596,7 +598,7 @@ async function run() {
       assert.equal(init.result.serverInfo.name, 'smartfill');
       link.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
       const names = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
-      assert.deepEqual(names, ['smartfill_read_application', 'smartfill_fill_answers', 'smartfill_set_context']);
+      assert.deepEqual(names, ['smartfill_read_application', 'smartfill_fill_answers', 'smartfill_set_context', 'smartfill_next_page']);
 
       // Bad arguments never reach the panel.
       const bad = await call('smartfill_fill_answers', { answers: [{ id: '../etc', answer: 'x' }], extra: 1 });
@@ -705,7 +707,8 @@ async function run() {
         assert.notEqual(await page.locator('#why').inputValue(), 'INJECTED');
       }
 
-      await page.locator('#next2').click();
+      // The chat AI moves the form on with the page's own Next button.
+      assert.equal((await tool('smartfill_next_page')).result, 'pressed "Next"');
       await panel.waitForFunction(() => document.querySelectorAll('.field-card.left').length === 4, null, { timeout: 8000 });
       const step3 = await tool('smartfill_read_application');
       assert.equal(step3.secret_field_count, 0);
@@ -718,6 +721,9 @@ async function run() {
       await panel.locator('#go').click();
       assert.equal((await genderCall).results[0].result, 'filled');
       assert.equal(await page.locator('#gen').inputValue(), 'Female');
+      // The last page has only "Submit application": SmartFill refuses to go further.
+      const atEnd = await tool('smartfill_next_page');
+      assert.match(atEnd.result, /^refused: This looks like the last page/);
       assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
 
       // Notes for later pages also need approval.

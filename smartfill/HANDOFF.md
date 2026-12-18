@@ -149,6 +149,11 @@ Never submit: `content.ts` cancels any `submit` event while SmartFill writes and
 every fill, since `document.open()` drops window listeners), and `drivers.ts` `safeClick` refuses a submit-type
 control whose text looks like Submit/Apply/Next. Test 7 checks a choice that is also a submit button.
 
+Next page: `ctaRole` (`shared.ts`) sorts page buttons into final (submit, send, apply, finish, complete, done, pay,
+sign... checked first, so "Save and submit" is final), next (next, continue, proceed, save and continue, review) and
+other. `pressNext` (`content.ts`) presses the one Next button only if exactly one exists and the page isn't a "Step N of
+N" last step; the panel shows **Next page** and the chat link has `smartfill_next_page`. Final buttons are never pressed.
+
 Release: the store version in review (3.2.1) still locks sensitive questions and its listing, privacy gist and
 data-use answers describe that. When shipping 3.3.0, update the privacy policy gist from `PRIVACY.md`, paste the new
 description from `store/LISTING.md`, and upload the new screenshots.

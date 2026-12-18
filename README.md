@@ -25,6 +25,10 @@ SmartFill is on its way to the Chrome Web Store. Until then, load it from this r
 - **Save your info once** in the side panel. It stays in Chrome's extension storage on your computer.
 - **Press Fill.** SmartFill finds the questions on the page (including shadow DOM and iframes), fills what it knows
   with a driver for each kind of widget, and reads every field back to make sure the answer stuck.
+- **Next page.** On multi-page forms, the panel's **Next page** button (or the chat AI) presses the form's Next /
+  Continue button. Buttons are sorted by what they do: anything that submits, applies, sends or finishes ("Save and
+  submit" included) is final and is never pressed, nor is anything on a "Step 3 of 3" page or when two buttons could
+  move on. The final Submit is always yours.
 - **Answer what's left.** Questions it can't answer are listed for you; answers you type are remembered for next
   time. Secret fields (passwords, card and ID numbers, one-time codes) are only pointed out, never filled.
 - **Optional AI.** Your own Google Gemini key drafts answers to open questions, or "Ask a chat AI" copies them for any

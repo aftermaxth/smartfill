@@ -94,6 +94,7 @@ export interface FillOutcome {
 export interface CtaState {
   text: string;
   disabled: boolean;
+  role: 'next' | 'final' | 'other';
 }
 
 export interface ScanSnapshot {

@@ -271,6 +271,21 @@ export async function pageTextTab(tabId?: number): Promise<{ title: string; url:
   return (await ask()) ?? first;
 }
 
+/** Press the form's Next / Continue button (never a final Submit). Top frame first, then frames. */
+export async function nextPageTab(tabId?: number): Promise<{ ok: boolean; clicked?: string; reason?: string }> {
+  const resolved = await resolveTargetTabId(tabId);
+  if (!resolved) return { ok: false, reason: 'No web page tab found.' };
+  const fids = [...(await getFrameIds(resolved))].sort((a, b) => a - b);
+  await ensureInjected(resolved, fids);
+  let refusal = '';
+  for (const fid of fids) {
+    const r = await sendToFrame<{ ok: boolean; clicked?: string; reason?: string }>(resolved, fid, { type: 'smartfill-next' }, 2000);
+    if (r?.ok) return r;
+    if (r?.reason && (!refusal || refusal.startsWith('No Next'))) refusal = r.reason;
+  }
+  return { ok: false, reason: refusal || 'No Next or Continue button on this page.' };
+}
+
 export async function inspectTab(tabId?: number): Promise<unknown[]> {
   const resolved = await resolveTargetTabId(tabId);
   if (!resolved) throw new Error('No web page tab found.');

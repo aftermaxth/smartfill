@@ -43,6 +43,32 @@ export const SUBMIT_CTA_RE =
 export const norm = (s: string | null | undefined): string =>
   (s ?? '').replace(/\s+/g, ' ').trim();
 
+/**
+ * What a page button does. "final" sends or completes the application and is never pressed by SmartFill;
+ * "next" moves to the next page of the form. Final words win, so "Save and submit" and "Continue to submit"
+ * are final. Anything else ("Save", "Back", "Save draft") is "other" and never pressed either.
+ */
+export type CtaRole = 'next' | 'final' | 'other';
+export const FINAL_CTA_RE =
+  /\b(submit|send|apply|finish|finali[sz]e|complete|done|place order|pay|purchase|sign and|e-?sign|agree and)\b/i;
+export const NEXT_CTA_RE =
+  /\b(next|continue|proceed|save (and|&) (next|continue)|go to (the )?next|review)\b|^\s*[›»→>]\s*$|[›»→]\s*$/i;
+export function ctaRole(text: string): CtaRole {
+  const t = norm(text);
+  if (!t || t.length > 60) return 'other';
+  if (FINAL_CTA_RE.test(t)) return 'final';
+  if (NEXT_CTA_RE.test(t)) return 'next';
+  return 'other';
+}
+
+/** "Step 3 of 3" or "Step 3/3": the last page of a multi-step form, where even a Continue may submit. */
+export function looksLikeLastStep(pageText: string): boolean {
+  for (const m of pageText.matchAll(/\bstep\s*(\d{1,2})\s*(?:of|\/)\s*(\d{1,2})\b/gi)) {
+    if (Number(m[1]) >= Number(m[2]) && Number(m[2]) > 1) return true;
+  }
+  return false;
+}
+
 const UNIT_ALIASES: Record<string, string[]> = {
   'Ω': ['ohm', 'ohms', 'omega'],
   ohm: ['Ω', 'ohms'],

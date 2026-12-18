@@ -2,11 +2,17 @@
   "manifest_version": "0.3",
   "name": "smartfill-link",
   "display_name": "SmartFill chat link",
-  "version": "3.2.2",
+  "version": "3.3.0",
   "description": "Lets Claude read the job application open in the SmartFill side panel and propose answers, which you approve in the panel before anything is filled.",
-  "author": { "name": "aftermaxth", "url": "https://github.com/aftermaxth" },
+  "author": {
+    "name": "aftermaxth",
+    "url": "https://github.com/aftermaxth"
+  },
   "homepage": "https://aftermaxth.github.io/smartfill/",
-  "repository": { "type": "git", "url": "https://github.com/aftermaxth/smartfill" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aftermaxth/smartfill"
+  },
   "icon": "icon.png",
   "license": "MIT",
   "server": {
@@ -14,8 +20,12 @@
     "entry_point": "smartfill-link.mjs",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/smartfill-link.mjs"],
-      "env": { "SMARTFILL_EXTENSION_ID": "${user_config.smartfill_extension_id}" }
+      "args": [
+        "${__dirname}/smartfill-link.mjs"
+      ],
+      "env": {
+        "SMARTFILL_EXTENSION_ID": "${user_config.smartfill_extension_id}"
+      }
     }
   },
   "user_config": {
@@ -27,12 +37,31 @@
     }
   },
   "tools": [
-    { "name": "smartfill_read_application", "description": "Read the job posting and the questions still open in the SmartFill side panel" },
-    { "name": "smartfill_fill_answers", "description": "Propose answers; you approve them in the panel before they are filled" },
-    { "name": "smartfill_set_context", "description": "Save notes for later steps of the application, after your approval" }
+    {
+      "name": "smartfill_read_application",
+      "description": "Read the job posting and the questions still open in the SmartFill side panel"
+    },
+    {
+      "name": "smartfill_fill_answers",
+      "description": "Propose answers; you approve them in the panel before they are filled"
+    },
+    {
+      "name": "smartfill_set_context",
+      "description": "Save notes for later steps of the application, after your approval"
+    },
+    {
+      "name": "smartfill_next_page",
+      "description": "Go to the next page of the form (presses Next or Continue, never Submit)"
+    }
   ],
   "compatibility": {
-    "platforms": ["win32", "darwin", "linux"],
-    "runtimes": { "node": ">=18.0.0" }
+    "platforms": [
+      "win32",
+      "darwin",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
   }
 }

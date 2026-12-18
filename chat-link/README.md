@@ -51,6 +51,7 @@ answer, clear one to skip it, then press **Fill**, or **Discard** them all. The 
 |---|---|
 | `smartfill_read_application` | Questions on the open page (id, type, options, status) and the page's visible text, usually the job posting. No form values; your contact details are blanked out of the text; secret fields (passwords, card and ID numbers, codes) are only counted. |
 | `smartfill_fill_answers` | Proposes answers by exact question id. Each must fit its question (one of the options, a YYYY-MM-DD date, true/false for a checkbox, a length limit). You approve them in the panel; then SmartFill fills and checks them and reports back. Refuses secret fields (passwords, card and ID numbers, codes) and file uploads. Never submits. |
+| `smartfill_next_page` | Presses the page's one Next / Continue button to reach the next page. Never a final button (Submit, Apply, Finish, Send); refuses on the last step or when it's unclear which button moves on. |
 | `smartfill_set_context` | Proposes notes for later pages (your background, the role). Saved only if you approve them; then SmartFill's small AI (Gemini) can use them. |
 
 ## No MCP? Copy and paste

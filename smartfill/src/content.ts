@@ -1,6 +1,6 @@
 import { applyDriver } from './drivers.ts';
 import { inspectDom, sensePage, type SenseResult } from './sense.ts';
-import { cleanText } from './shared.ts';
+import { cleanText, looksLikeLastStep } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
 
@@ -295,6 +295,32 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     });
   }
 
+  /**
+   * Go to the next page of the form: press its one clear Next / Continue button. Never a final button
+   * (Submit, Apply, Finish...), never on the last step, never when it's unclear which button moves on.
+   */
+  function pressNext(): { ok: boolean; clicked?: string; reason?: string } {
+    const sensed = sensePage();
+    const buttons = sensed.snapshot.ctas.map((c, i) => ({ c, el: sensed.ctaEls[i] as HTMLElement }));
+    const nexts = buttons.filter((b) => b.c.role === 'next' && !b.c.disabled);
+    const kinds = new Set(nexts.map((b) => b.c.text.toLowerCase()));
+    if (!nexts.length) {
+      return {
+        ok: false,
+        reason: buttons.some((b) => b.c.role === 'final')
+          ? 'This looks like the last page: the way forward is a final button (Submit, Apply...). The user presses that.'
+          : 'No Next or Continue button on this page.',
+      };
+    }
+    if (kinds.size > 1) return { ok: false, reason: `More than one way forward (${[...kinds].join(', ')}). The user picks.` };
+    if (looksLikeLastStep(visiblePageText(4000))) return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
+    const { c, el } = nexts[0]!;
+    guardUntil = 0; // a Next that submits this step is the point here
+    el.scrollIntoView({ block: 'center' });
+    el.click();
+    return { ok: true, clicked: c.text };
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     // Only SmartFill's own panel / service worker may drive this script (never another tab's script).
     if (sender.id !== chrome.runtime.id || sender.tab || !msg?.type) return;
@@ -309,6 +335,10 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     if (msg.type === 'smartfill-apply') {
       doApply(msg.payload as ApplyRequest).then(reply);
       return true;
+    }
+    if (msg.type === 'smartfill-next') {
+      reply(pressNext());
+      return false;
     }
     if (msg.type === 'smartfill-page-text') {
       // Readable page text (usually the job posting): only text a person can actually see,

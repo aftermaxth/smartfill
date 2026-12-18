@@ -1,4 +1,4 @@
-import { norm, PROTECTED_RE, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { ctaRole, norm, PROTECTED_RE, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -63,6 +63,8 @@ export interface SensedField {
 export interface SenseResult {
   snapshot: ScanSnapshot;
   fields: SensedField[];
+  /** The buttons behind snapshot.ctas, same order. */
+  ctaEls: Element[];
 }
 
 export function walkElements(
@@ -583,13 +585,16 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
   // Pass 3: collect visible CTA states (never clicked, observed for verification)
   const ctas: CtaState[] = [];
+  const ctaEls: Element[] = [];
   for (const btn of rawButtons) {
     if (!isBoxVisible(btn)) continue;
-    const text = norm((btn as HTMLInputElement).value || btn.textContent);
-    if (!text || !SUBMIT_CTA_RE.test(text)) continue;
+    const text = norm((btn as HTMLInputElement).value || btn.textContent || btn.getAttribute('aria-label'));
+    const role = ctaRole(text);
+    if (!text || (role === 'other' && !SUBMIT_CTA_RE.test(text))) continue;
     const disabled =
       (btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true';
-    ctas.push({ text, disabled });
+    ctas.push({ text, disabled, role });
+    ctaEls.push(btn);
   }
 
   const modalTitle = modal
@@ -609,6 +614,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       ctas,
     },
     fields,
+    ctaEls,
   };
 }
 
