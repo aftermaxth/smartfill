@@ -547,7 +547,8 @@ async function run() {
     // === TEST 9: Chat AI link (MCP server <-> side panel), as Claude would drive it ===
     const link = spawn(process.execPath, [resolve('chat-link/smartfill-link.mjs')], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT) },
+      // The test loads SmartFill unpacked, so its id differs from the store id the link pins by default.
+      env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT), SMARTFILL_EXTENSION_ID: extId },
     });
     try {
       const replies = new Map();

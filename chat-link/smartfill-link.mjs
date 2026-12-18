@@ -29,9 +29,9 @@ import process from 'node:process';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const PORT = Number(process.env.SMARTFILL_LINK_PORT || 47321);
-// Release: put the Chrome Web Store extension id here so only SmartFill itself can ever connect.
-// SMARTFILL_EXTENSION_ID overrides it for development builds with a different id.
-const PUBLISHED_EXTENSION_ID = '';
+// SmartFill's Chrome Web Store id: only that extension can ever connect.
+// SMARTFILL_EXTENSION_ID overrides it for an unpacked development build, which has a different id.
+const PUBLISHED_EXTENSION_ID = 'bfbbhglppelhiagpaddmbhmiecmndpah';
 const PIN_ID = (process.env.SMARTFILL_EXTENSION_ID || PUBLISHED_EXTENSION_ID).trim();
 const PANEL_WAIT_MS = 8000; // how long a tool call waits for the side panel to pick it up
 const TOOL_TIMEOUT_MS = 100000; // the panel may wait up to 60 s for the user's approval

@@ -15,6 +15,14 @@ Claude Desktop: add to `claude_desktop_config.json` under `mcpServers`:
 
     "smartfill": { "command": "node", "args": ["<path-to-repo>/chat-link/smartfill-link.mjs"] }
 
+**Using an unpacked build of SmartFill?** The link only accepts the Chrome Web Store version of SmartFill
+(id `bfbbhglppelhiagpaddmbhmiecmndpah`). For a copy loaded with "Load unpacked", copy its id from
+`chrome://extensions` and pass it in `SMARTFILL_EXTENSION_ID`:
+
+    claude mcp add --scope user -e SMARTFILL_EXTENSION_ID=<your-unpacked-id> smartfill -- node "<path-to-repo>/chat-link/smartfill-link.mjs"
+
+or, for Claude Desktop, add `"env": { "SMARTFILL_EXTENSION_ID": "<your-unpacked-id>" }` next to `"args"`.
+
 Then open a job application in Chrome and open the SmartFill side panel, and ask your chat:
 "fill the application open in SmartFill".
 
