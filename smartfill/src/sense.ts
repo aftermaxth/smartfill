@@ -1,4 +1,4 @@
-import { ctaRole, norm, PROTECTED_RE, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { cleanText, ctaRole, norm, PROTECTED_RE, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -326,6 +326,13 @@ function detectKind(el: Element): FieldKind {
   return 'input';
 }
 
+/** An empty-valued first option ("Month", "Select...", "--") or a disabled one is a placeholder, not a choice. */
+function isPlaceholderOption(o: HTMLOptionElement, index: number): boolean {
+  if (o.disabled) return true;
+  if (index !== 0) return false;
+  return o.getAttribute('value') === '' || (!o.getAttribute('value') && /^(choose|select|pick|--+|none)\b/i.test(norm(o.textContent)));
+}
+
 function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): string {
   if (kind === 'math') {
     const disp = el.querySelector('.mq-root-block, [data-math-display]');
@@ -364,8 +371,7 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
     const sel = el as HTMLSelectElement;
     const opt = sel.selectedOptions[0];
     const txt = norm(opt?.textContent);
-    // An empty-valued first option ("Month", "Select...", "--") is a placeholder.
-    if (!opt || opt.disabled || (opt.getAttribute('value') === '' && sel.selectedIndex === 0) || (!opt.getAttribute('value') && sel.selectedIndex === 0 && /^(choose|select|pick|--+|none)\b/i.test(txt))) {
+    if (!opt || isPlaceholderOption(opt, sel.selectedIndex)) {
       return '';
     }
     return txt || sel.value || '';
@@ -536,7 +542,9 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
     const options =
       kind === 'select'
-        ? [...(el as HTMLSelectElement).options].map((o) => norm(o.text))
+        ? [...(el as HTMLSelectElement).options]
+            .filter((o, i) => !isPlaceholderOption(o, i))
+            .map((o) => norm(o.text))
         : undefined;
     pending.push({ el, anchor: el, kind, rect: el.getBoundingClientRect(), options });
   }
@@ -562,7 +570,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     const autoAttr = el.getAttribute('autocomplete') ?? '';
     const isProt =
       typeAttr === 'password' ||
-      PROTECTED_RE.test(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt}`);
+      PROTECTED_RE.test(cleanText(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt}`));
     const required =
       (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true';
 

@@ -40,8 +40,11 @@ export const PROTECTED_RE = new RegExp(
 export const SUBMIT_CTA_RE =
   /^(submit|check answer|leave this question|return to question|next|finish|confirm|save|pay|sign in|log in|continue|apply)\b/i;
 
+const INVISIBLE_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F­​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\u{E0000}-\u{E007F}]/gu;
+
+/** Collapse whitespace and drop invisible characters, so "Pass\u200Bword" reads as "Password" everywhere. */
 export const norm = (s: string | null | undefined): string =>
-  (s ?? '').replace(/\s+/g, ' ').trim();
+  (s ?? '').replace(/\s+/g, ' ').replace(INVISIBLE_RE, '').trim();
 
 /**
  * What a page button does. "final" sends or completes the application and is never pressed by SmartFill;
@@ -62,6 +65,19 @@ export function ctaRole(text: string): CtaRole {
 }
 
 /** "Step 3 of 3" or "Step 3/3": the last page of a multi-step form, where even a Continue may submit. */
+/** True when the page says it is an earlier step ("Step 1 of 3") and never the last one. */
+export function looksLikeEarlierStep(pageText: string): boolean {
+  let earlier = false;
+  for (const m of pageText.matchAll(/\bstep\s*(\d{1,2})\s*(?:of|\/)\s*(\d{1,2})\b/gi)) {
+    const n = Number(m[1]);
+    const total = Number(m[2]);
+    if (total < 2) continue;
+    if (n >= total) return false;
+    if (n >= 1) earlier = true;
+  }
+  return earlier;
+}
+
 export function looksLikeLastStep(pageText: string): boolean {
   for (const m of pageText.matchAll(/\bstep\s*(\d{1,2})\s*(?:of|\/)\s*(\d{1,2})\b/gi)) {
     if (Number(m[1]) >= Number(m[2]) && Number(m[2]) > 1) return true;
@@ -156,16 +172,23 @@ export const DATE_PART_RE = /^(month|day|year|mm|dd|yyyy)$/i;
 export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Zero-width, bidi-override and tag characters: invisible text that can hide instructions. */
-const INVISIBLE_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F­​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\u{E0000}-\u{E007F}]/gu;
 
 export function cleanText(s: string | null | undefined, max = Infinity): string {
   const t = (s ?? '').replace(INVISIBLE_RE, '');
   return t.length > max ? t.slice(0, max) : t;
 }
 
+/** YYYY-MM-DD that exists on the calendar (no 2027-02-30). */
+export function isRealDate(v: string): boolean {
+  if (!ISO_DATE_RE.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number) as [number, number, number];
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
 /** Longest answer accepted per kind of field. */
 const MAX_ANSWER: Partial<Record<FieldIR['kind'], number>> = {
-  input: 3000,
+  input: 5000, // <textarea> is an "input" too: essays get the same room as the chat link allows
   editable: 5000,
   combo: 200,
   select: 200,
@@ -195,7 +218,7 @@ export function checkProposal(f: FieldIR, raw: unknown): ProposalCheck {
     if (hit) return { ok: true, value: hit };
     // A "Month" / "Day" / "Year" dropdown takes the full date and picks its part.
     const part = (f.label.split(' | ')[0] ?? '').trim();
-    if (DATE_PART_RE.test(part) && ISO_DATE_RE.test(v)) return { ok: true, value: v };
+    if (DATE_PART_RE.test(part) && isRealDate(v)) return { ok: true, value: v };
     return { ok: false, reason: `must be one of: ${opts.slice(0, 8).join(', ')}${opts.length > 8 ? ', ...' : ''}` };
   }
   if (f.kind === 'choice') {
@@ -203,7 +226,7 @@ export function checkProposal(f: FieldIR, raw: unknown): ProposalCheck {
     if (/^(false|no|off|unchecked|0)$/i.test(v)) return { ok: true, value: 'false' };
     return { ok: false, reason: 'must be true or false' };
   }
-  if (f.kind === 'date' && !ISO_DATE_RE.test(v)) return { ok: false, reason: 'must be a date as YYYY-MM-DD' };
+  if (f.kind === 'date' && !isRealDate(v)) return { ok: false, reason: 'must be a real date as YYYY-MM-DD' };
   if (f.kind === 'spin' && !/^-?\d+(\.\d+)?$/.test(v.replace(/[,\s]/g, ''))) return { ok: false, reason: 'must be a number' };
   return { ok: true, value: v };
 }

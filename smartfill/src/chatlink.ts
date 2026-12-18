@@ -86,17 +86,18 @@ export function startChatLink(
   /** Is the process on the port the link we paired with? It must prove it holds our token. */
   async function handshake(): Promise<LinkStatus> {
     const c = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    if (!token) token = ((await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY] as string | undefined) ?? null;
     const r = await fetch(`${base}/hello`, {
       method: 'POST',
       headers: { ...H, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ c }),
+      // has: whether this panel still holds a token (Chrome erases it on restart; the link then pairs again).
+      body: JSON.stringify({ c, has: Boolean(token) }),
       cache: 'no-store',
       signal: AbortSignal.timeout(3000),
     });
     if (!r.ok) throw new Error(`hello ${r.status}`);
     const hello = (await r.json()) as { name?: string; paired?: boolean; proof?: unknown };
     if (hello.name !== 'smartfill-link') throw new Error('not a SmartFill link');
-    if (!token) token = ((await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY] as string | undefined) ?? null;
     if (token && hello.paired && typeof hello.proof === 'string') {
       if (sameText(hello.proof, await hmacHex(token, PROOF_LABEL + c))) return 'linked';
     }

@@ -529,7 +529,7 @@ fieldset.box > .help { margin-bottom: 6px; }
 @media (max-width: 360px) {
   .form-grid, .ai-grid { grid-template-columns: 1fr; }
 }
-.btn.big[hidden] { display: none; }
+.btn[hidden], .btn.big[hidden] { display: none; }
 .group-body > .help { color: var(--white); }
 
 /* Compact one-line cards for anything that needs no typing */

@@ -1,6 +1,6 @@
 import { applyDriver } from './drivers.ts';
 import { inspectDom, sensePage, type SenseResult } from './sense.ts';
-import { cleanText, looksLikeLastStep } from './shared.ts';
+import { cleanText, looksLikeEarlierStep, looksLikeLastStep } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
 
@@ -295,6 +295,13 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     });
   }
 
+  /** Would clicking this element submit a <form>? (A <button> inside a form submits unless type="button".) */
+  function submitsForm(el: Element): boolean {
+    if (el instanceof HTMLButtonElement) return el.type === 'submit' && el.form !== null;
+    if (el instanceof HTMLInputElement) return (el.type === 'submit' || el.type === 'image') && el.form !== null;
+    return false;
+  }
+
   /**
    * Go to the next page of the form: press its one clear Next / Continue button. Never a final button
    * (Submit, Apply, Finish...), never on the last step, never when it's unclear which button moves on.
@@ -313,9 +320,22 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       };
     }
     if (kinds.size > 1) return { ok: false, reason: `More than one way forward (${[...kinds].join(', ')}). The user picks.` };
-    if (looksLikeLastStep(visiblePageText(4000))) return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
+    const pageText = visiblePageText(4000);
+    if (looksLikeLastStep(pageText)) return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
     const { c, el } = nexts[0]!;
-    guardUntil = 0; // a Next that submits this step is the point here
+    // A button that sends its <form> could be the final submit whatever its label says ("Continue" on a review
+    // page). Press it only when the page itself says this is an earlier step ("Step 1 of 3").
+    const sendsForm = submitsForm(el);
+    if (sendsForm && !looksLikeEarlierStep(pageText)) {
+      return {
+        ok: false,
+        reason: `The "${c.text}" button sends the form, and nothing on the page shows this isn't the last step. The user presses it.`,
+      };
+    }
+    // Only a Next that sends this step (on a page that says it's an earlier step) may get past the submit guard.
+    // A plain button that sends the form from a script is still stopped.
+    window.addEventListener('submit', blockSubmit, true);
+    guardUntil = sendsForm ? 0 : performance.now() + 2000;
     el.scrollIntoView({ block: 'center' });
     el.click();
     return { ok: true, clicked: c.text };

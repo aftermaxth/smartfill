@@ -726,6 +726,41 @@ async function run() {
       assert.match(atEnd.result, /^refused: This looks like the last page/);
       assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
 
+      // Beta round 1 regressions.
+      const openFixture = async (path, text) => {
+        await page.goto(`${originA}/${path}`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await panel.locator('#scan').click();
+        await panel.waitForFunction((t) => (document.querySelector('#fields')?.textContent || '').includes(t), text, { timeout: 10000 });
+      };
+      // R1-01: a "Continue" that sends its form on a page with no step count is never pressed.
+      await openFixture('boundary-next-page.html?case=continue-final', 'Final confirmation note');
+      assert.match((await tool('smartfill_next_page')).result, /^refused: The "Continue" button sends the form/);
+      assert.equal(await page.evaluate(() => window.__submitted), 0, 'a form-sending Continue is not pressed');
+      // ...but a form-sending Next on a page that says "Step 1 of 2" is the way to step 2.
+      await openFixture('boundary-next-page.html?case=fake-submit-next', 'Short bio');
+      assert.equal((await tool('smartfill_next_page')).result, 'pressed "Next"');
+      assert.equal(await page.evaluate(() => window.__submitted), 1, 'that Next sends step 1, by design');
+      await page.evaluate(() => (window.__submitted = 0));
+      // R1-02: zero-width characters don't hide a secret field; R1-23: placeholder options aren't choices.
+      await page.setContent(`<form onsubmit="event.preventDefault()">
+        <label for="zp">Pass&#8203;word</label><input id="zp" type="text">
+        <label for="zs">Confirm S&#8203;SN for verification</label><input id="zs" type="text">
+        <label for="zw">Work model</label><select id="zw"><option value="">Pick...</option><option>Remote</option><option>Hybrid</option></select>
+        <label for="zd">Robot fair date</label><input id="zd" type="date">
+      </form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Work model'), null, { timeout: 10000 });
+      const zw = await tool('smartfill_read_application');
+      assert.equal(zw.secret_field_count, 2, `zero-width secrets still locked: ${JSON.stringify(zw.questions)}`);
+      assert.ok(!zw.questions.some((q) => /pass|ssn/i.test(q.question)), 'locked secrets are not listed');
+      const model = zw.questions.find((q) => q.question === 'Work model');
+      assert.deepEqual(model.options, ['Remote', 'Hybrid'], 'the placeholder is not a choice');
+      const startDate = zw.questions.find((q) => q.question === 'Robot fair date');
+      const badDate = await tool('smartfill_fill_answers', { answers: [{ id: startDate.id, answer: '2027-02-30' }] });
+      assert.match(badDate.results[0].result, /^refused: must be a real date/);
+
       // Notes for later pages also need approval.
       const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });
       await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Save these notes', null, { timeout: 10000 });

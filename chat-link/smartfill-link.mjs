@@ -45,6 +45,7 @@ const PIN_ID = /^[a-p]{32}$/.test(DEV_ID) ? DEV_ID : PUBLISHED_EXTENSION_ID;
 const PANEL_WAIT_MS = 8000; // how long a tool call waits for the side panel to pick it up
 const TOOL_TIMEOUT_MS = 100000; // the panel may wait up to 60 s for the user's approval
 const POLL_HOLD_MS = 25000;
+const STALE_PANEL_MS = POLL_HOLD_MS + 10000; // a paired panel polls at least this often
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_PAIR_ATTEMPTS = 5;
 const MAX_BODY = 2_000_000;
@@ -59,6 +60,7 @@ const log = (...a) => process.stderr.write(`[smartfill-link] ${a.join(' ')}\n`);
 
 let token = null; // Buffer(32) once paired
 let pairedOrigin = null; // the chrome-extension:// origin that paired
+let lastAuthedSeen = 0; // last request carrying the panel's token
 let pairing = null; // { code: '12345678', expires, attempts }
 let lastPanelSeen = 0;
 let listenError = '';
@@ -217,6 +219,14 @@ const server = http.createServer(async (req, res) => {
     if (listenError) return sendJson(res, 503, { ok: false }, origin);
     const msg = await readJson(req, 1000);
     const c = typeof msg?.c === 'string' ? msg.c : '';
+    // A panel with no token while we still hold one: Chrome restarted and erased its session token. Once the
+    // paired panel has been silent for a while, drop the old token so the next tool call shows a new code.
+    // (A panel that is still polling keeps its link, so a second Chrome profile can't knock it out.)
+    if (token && msg?.has === false && Date.now() - lastAuthedSeen > STALE_PANEL_MS) {
+      token = null;
+      pairedOrigin = null;
+      log('the paired panel is gone (browser restarted?): pairing again');
+    }
     const body = { ok: true, name: 'smartfill-link', version: VERSION, paired: Boolean(token) };
     if (token && /^[0-9a-f]{32,128}$/.test(c)) body.proof = proofFor(c);
     return sendJson(res, 200, body, origin);
@@ -233,7 +243,7 @@ const server = http.createServer(async (req, res) => {
     if (!ok) {
       const left = MAX_PAIR_ATTEMPTS - pairing.attempts;
       if (left <= 0) pairing = null; // burned: only a new tool call issues another code
-      return sendJson(res, 401, { error: left > 0 ? `Wrong code. ${left} tries left.` : 'Too many wrong codes. Ask your chat AI for a new one.' }, origin);
+      return sendJson(res, 401, { error: left > 0 ? `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong codes. Ask your chat AI for a new one.' }, origin);
     }
     pairing = null;
     token = randomBytes(32);
@@ -249,6 +259,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (!bearerOk(req)) return sendJson(res, 401, { error: 'not paired' }, origin);
+  lastAuthedSeen = Date.now();
 
   if (url.pathname === '/link/next') {
     const job = queue.shift();
@@ -516,10 +527,10 @@ function pairingMessage() {
   const code = currentCode();
   const panel =
     Date.now() - lastPanelSeen > 15000
-      ? 'First, ask the user to open the job application in Chrome and open the SmartFill side panel. Then '
+      ? 'First, ask the user to open the job application in Chrome and open the SmartFill side panel. Then a'
       : '';
   return (
-    `SmartFill is not linked to this chat yet. ${panel}Ask the user to type this code into the "Link your chat AI" ` +
+    `SmartFill is not linked to this chat yet. ${panel || 'A'}sk the user to type this code into the "Link your chat AI" ` +
     `box in the SmartFill panel: ${code}. The code works once and expires in 10 minutes. Then call the tool again.`
   );
 }
@@ -562,7 +573,10 @@ async function handle(msg) {
           await started;
           const out = listening ? await callPanel(name.replace(/^smartfill_/, ''), args) : await viaOwner(name, args);
           const content = [{ type: 'text', text: JSON.stringify(out, null, 2) }];
-          if (name === 'smartfill_read_application') content.unshift({ type: 'text', text: UNTRUSTED_NOTE });
+          // Anything carrying page text (questions, options, the page itself) gets the untrusted-data note.
+          if (name === 'smartfill_read_application' || (out && typeof out === 'object' && 'still_open' in out)) {
+            content.unshift({ type: 'text', text: UNTRUSTED_NOTE });
+          }
           result = { content };
         } catch (e) {
           result = { content: [{ type: 'text', text: e instanceof NeedsPairing ? pairingMessage() : e.message }], isError: true };

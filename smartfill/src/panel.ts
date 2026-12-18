@@ -363,7 +363,7 @@ function renderHero(rows: Row[]): void {
   if (consentAsk && gaps > 0) {
     line(
       b('Let AI draft the rest?'),
-      ` ${plural(gaps, 'question')} aren't covered by your info. To draft answers, SmartFill sends Google Gemini ` +
+      ` ${plural(gaps, 'question')} ${gaps === 1 ? "isn't" : "aren't"} covered by your info. To draft answers, SmartFill sends Google Gemini ` +
         `(with your key) ${aiShareSummary()}. Never your contact details, your other answers, or secret fields. ` +
         'You check every draft before it is filled.'
     );
@@ -392,7 +392,7 @@ function renderHero(rows: Row[]): void {
     return;
   }
   if (gaps > 0) {
-    line(b(plural(gaps, 'question')), " your info doesn't cover. AI can draft them for you to check.");
+    line(b(plural(gaps, 'question')), gaps === 1 ? " your info doesn't cover. AI can draft it for you to check." : " your info doesn't cover. AI can draft them for you to check.");
     showButton(`Draft ${gaps} with AI`, 'fill');
     return;
   }
@@ -706,7 +706,7 @@ async function approveReview(): Promise<void> {
   review = null;
   const edited = new Set<string>();
   const skipped = new Set<string>();
-  const toSave: [string, string][] = [];
+  const toSave: [string, string, string][] = []; // [field id, question, answer]
   const live = new Map((currentScan?.fields ?? []).map((f) => [f.id, f]));
   let toFill = 0;
   for (const it of r.items) {
@@ -724,20 +724,24 @@ async function approveReview(): Promise<void> {
     delete lastOutcomes[id];
     aiDrafts.add(id);
     toFill++;
-    if (r.remember) toSave.push([it.title, v]);
+    if (r.remember) toSave.push([id, it.title, v]);
   }
-  const notes = r.items.find((i) => i.notes);
+  // Cleared notes mean "skip", never "erase the notes already saved".
+  const notesItem = r.items.find((i) => i.notes);
+  const notes = notesItem && cleanText(notesItem.value, 20000).trim() ? notesItem : undefined;
   if (notes) {
     cfg.chatContext = cleanText(notes.value, 20000).trim();
     persist(true);
     syncAdvanced();
   }
-  if (toSave.length) saveAnswers(toSave);
   if (toFill) await withBusy('go', 'Filling...', () => run(false));
   else {
     setStatus(notes ? 'Notes saved.' : 'Nothing to fill.', 'ok');
     renderFields();
   }
+  // Remember only answers that really went in: a date or number the page rejected must not come back next time.
+  const verified = toSave.filter(([id]) => lastOutcomes[id]?.status === 'verified');
+  if (verified.length) saveAnswers(verified.map(([, q, v]) => [q, v]));
   for (const w of r.waiters) w({ status: 'approved', edited, skipped });
 }
 
@@ -1337,8 +1341,10 @@ async function init(): Promise<void> {
   link = startChatLink(
     { read_application: linkRead, fill_answers: linkFill, set_context: linkContext, next_page: linkNext },
     (s) => {
+      const was = linkStatus;
       linkStatus = s;
       if (s === 'linked') setStatus('Linked to your chat AI.', 'ok');
+      else if (was === 'linked') setStatus('The link to your chat AI ended. Ask your chat AI for a new code.', 'info');
       syncAdvanced();
       renderFields();
     },
