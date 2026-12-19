@@ -10,7 +10,7 @@
 <body>
   <div class="window">
     <header class="titlebar">
-      <div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14"/><path d="M7 10h6M7 14h10"/></svg><span>SmartFill</span></div>
+      <div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14"/><path d="M7 10h6M7 14h10"/></svg><h1 class="brand-name">SmartFill</h1></div>
       <p id="page-meta" class="page-meta"></p>
       <span id="link-led" class="link-led" title="Linked to your chat AI" hidden><span class="led on" aria-hidden="true"></span>Chat</span>
       <button id="scan" class="btn tb-btn" type="button" aria-label="Look for questions again" title="Look for questions again"><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
@@ -18,17 +18,18 @@
     </header>
 
     <!-- ===== Main: this application ===== -->
+    <main id="main">
     <section id="view-main" class="view" aria-label="This application">
       <div id="modal-banner" class="banner" role="status"></div>
       <div class="hero">
         <p id="headline" class="headline">Looking for questions on this page...</p>
-        <div id="review" class="review" aria-label="Suggested answers to check" hidden></div>
+        <div id="review" class="review" role="region" aria-label="Suggested answers to check" hidden></div>
         <button id="go" class="btn primary big" type="button">Fill answers</button>
         <button id="second" class="btn" type="button" hidden>Discard</button>
         <p class="fine">SmartFill never submits. You review and press Submit.</p>
       </div>
       <div id="pair-card" class="pair" hidden>
-        <p class="pair-title"><b>Link your chat AI</b></p>
+        <h2 class="pair-title">Link your chat AI</h2>
         <p class="help">Your chat AI is running. Ask it to fill this application: it will show you a one-time code. Type the code here.</p>
         <p class="help">Once linked, it can see the questions and the page text (your contact details are blanked out) and suggest answers. Nothing it suggests is filled until you approve it.</p>
         <div class="field-ctrl">
@@ -36,7 +37,7 @@
           <button id="pair-btn" class="btn" type="button">Link</button>
         </div>
       </div>
-      <div id="fields" class="groups" aria-label="Questions on this page"></div>
+      <div id="fields" class="groups" role="region" aria-label="Questions on this page"></div>
     </section>
 
     <!-- ===== My info ===== -->
@@ -102,11 +103,13 @@
             <button id="save" class="btn" type="button">Save rules</button>
             <button id="clear-mem" class="btn danger" type="button">Forget site memory</button>
           </div>
-          <div class="fld"><span class="lbl">Activity log</span><pre id="out" class="log">Ready.</pre></div>
+          <div class="fld"><span id="out-label" class="lbl">Activity log</span><pre id="out" class="log" tabindex="0" aria-labelledby="out-label">Ready.</pre></div>
         </div>
       </details>
       <div class="row end"><button id="done-btn" class="btn primary" type="button">Back to application</button></div>
     </section>
+
+    </main>
 
     <p id="status" class="statusbar" role="status" aria-live="polite" aria-atomic="true"></p>
   </div>

@@ -13,10 +13,10 @@
   --text-dim: #3a3a3a;       /* 7.6:1 on --face */
   --field: #ffffff;
   --title-a: #000080;
-  --title-b: #1084d0;
-  --ok: #006400;
+  --title-b: #0f6cb0;        /* white text 5.5:1 at this end of the title bar */
+  --ok: #004d00;             /* 5.5:1 on --face */
   --bad: #a00000;
-  --warn: #7a5200;
+  --warn: #5c3d00;           /* 5.4:1 on --face */
   --info: #000080;
   --font: Tahoma, "MS Sans Serif", "Segoe UI", Geneva, Verdana, sans-serif;
   --mono: "Lucida Console", "Courier New", ui-monospace, monospace;
@@ -78,12 +78,12 @@ body.popup .window { min-height: 0; }
   z-index: 3;
 }
 .brand { display: flex; align-items: center; gap: 6px; font-weight: 700; letter-spacing: 0.3px; }
+.brand-name { margin: 0; font: inherit; }
 .page-meta {
   flex: 1;
   min-width: 0;
   margin: 0;
   font-size: 12px;
-  opacity: 0.9;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -198,6 +198,7 @@ body.popup .window { min-height: 0; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath d='M6 0h1v2H6zM5 1h1v2H5zM4 2h1v2H4zM3 3h1v2H3zM2 4h1v2H2zM1 3h1v2H1zM0 2h1v2H0z'/%3E%3C/svg%3E");
 }
 .check input:active { background-color: var(--face); }
+.check input:focus-visible,
 .check input:focus-visible + span { outline: 1px dotted var(--text); outline-offset: 1px; }
 
 /* ---------- Status pieces ---------- */
@@ -484,7 +485,7 @@ code {
   max-height: max(260px, calc(100vh - 300px));
   overflow-y: auto;
 }
-.group-body > .help { color: var(--white); padding: 0 2px; }
+.group-body > .help { color: var(--text); padding: 0 2px; } /* black on grey: 5.3:1 */
 .group-body > .row { padding: 0 0 2px; }
 
 /* Field card: the title is the click target ("show on page") */
@@ -530,7 +531,7 @@ fieldset.box > .help { margin-bottom: 6px; }
   .form-grid, .ai-grid { grid-template-columns: 1fr; }
 }
 .btn[hidden], .btn.big[hidden] { display: none; }
-.group-body > .help { color: var(--white); }
+.group-body > .help { color: var(--text); }
 
 /* Compact one-line cards for anything that needs no typing */
 .field-card.ready, .field-card.done, .field-card.yours { padding: 5px 8px; }
@@ -570,6 +571,16 @@ fieldset.box > .help { margin-bottom: 6px; }
 /* Pairing with a chat AI */
 .pair { margin: 0 0 8px; padding: 8px; box-shadow: var(--raised); background: var(--face, #c0c0c0); }
 .pair[hidden] { display: none; }
-.pair-title { margin: 0 0 4px; }
+.pair-title { margin: 0 0 4px; font-size: inherit; font-weight: 700; }
 .pair .field-ctrl { display: flex; gap: 6px; }
 .pair input { flex: 1; font-family: var(--mono); letter-spacing: 1px; }
+
+/* ---------- Accessibility ---------- */
+/* Group titles are headings for screen readers; they look like the rest of the summary. */
+.group-title { display: inline; margin: 0; font: inherit; }
+/* Title bar buttons sit on dark blue: a white ring around the button, not dots on the icon. */
+.btn.tb-btn:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+/* The log is black: a light focus ring. */
+.log:focus-visible { outline: 2px solid var(--white); outline-offset: -3px; }
+/* Keep focused controls clear of the sticky title bar. */
+html { scroll-padding-top: 32px; scroll-padding-bottom: 32px; }

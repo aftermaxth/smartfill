@@ -137,6 +137,80 @@ function setStatus(txt: string, tone: Tone = 'info'): void {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/* ---------- Keyboard focus ----------
+   The panel re-renders and hides buttons as it works. When that drops keyboard focus to the page body,
+   put it back: on the same control once it's usable again, else on the first control in the same box,
+   else on the main button. */
+type FocusMemo = { key: string; scope: Element | null };
+let lastFocus: FocusMemo | null = null;
+
+function focusKey(el: HTMLElement): string | null {
+  const cardEl = el.closest<HTMLElement>('.field-card');
+  if (cardEl?.dataset.fieldId) return `card|${cardEl.dataset.fieldId}|${el.tagName.toLowerCase()}`;
+  return el.id ? `id|${el.id}` : null;
+}
+
+function byFocusKey(key: string): HTMLElement | null {
+  const [kind, a, tag] = key.split('|');
+  if (kind === 'id') return document.getElementById(a!);
+  return document.querySelector<HTMLElement>(`.field-card[data-field-id="${CSS.escape(a!)}"] ${tag}`);
+}
+
+const isShown = (el: Element): boolean => el.isConnected && !el.closest('[hidden]') && el.getClientRects().length > 0;
+const FOCUSABLE = 'button, input, select, textarea, summary, [tabindex="0"]';
+
+function firstUsable(root: ParentNode): HTMLElement | null {
+  for (const el of root.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+    if (isShown(el) && !(el as HTMLButtonElement).disabled) return el;
+  }
+  return null;
+}
+
+function restoreFocus(): void {
+  const memo = lastFocus;
+  const active = document.activeElement;
+  if (!memo || (active && active !== document.body) || !document.hasFocus()) return;
+  const same = memo.key ? byFocusKey(memo.key) : null;
+  if (same && isShown(same)) {
+    if ((same as HTMLButtonElement).disabled) return; // busy for a moment: wait until it's back
+    same.focus({ preventScroll: false });
+    return;
+  }
+  const scope = memo.scope && isShown(memo.scope) ? memo.scope : null;
+  // An answer box that went away once answered: go on to the next question still open.
+  const nextOpen = memo.key.startsWith('card|') ? firstUsable($('fields') ?? document.createElement('div')) : null;
+  const nextBox = memo.key.endsWith('|input')
+    ? [...document.querySelectorAll<HTMLElement>('#fields .field-card.left input')].find(isShown) ?? null
+    : null;
+  const target =
+    nextBox ||
+    (scope && firstUsable(scope)) ||
+    nextOpen ||
+    ['rv-0', 'go', 'second', 'pair-code', 'done-btn', 'scan']
+      .map((id) => document.getElementById(id))
+      .find((el): el is HTMLElement => !!el && isShown(el) && !(el as HTMLButtonElement).disabled) ||
+    null;
+  target?.focus();
+}
+
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLElement) || el === document.body) return;
+  // No key (a "Forget" button, say): the box it was in still tells where focus belongs.
+  lastFocus = { key: focusKey(el) ?? '', scope: el.closest('#review, #pair-card, fieldset, .group-body, .hero, #view-info') };
+});
+let focusCheck = 0;
+const scheduleFocusCheck = (): void => {
+  if (!focusCheck) focusCheck = requestAnimationFrame(() => ((focusCheck = 0), restoreFocus()));
+};
+document.addEventListener('focusout', scheduleFocusCheck);
+new MutationObserver(scheduleFocusCheck).observe(document.body, {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  attributeFilter: ['hidden', 'disabled'],
+});
+
 const ACTION_IDS = ['scan', 'go'];
 let busyCount = 0;
 async function withBusy<T>(sourceId: string, label: string, fn: () => Promise<T>): Promise<T> {
@@ -421,7 +495,8 @@ function card(r: Row): HTMLElement {
       type: 'button',
       class: 'field-head',
       title: 'Show this question on the page',
-      'aria-label': `${r.title}. Show on the page`,
+      // The name starts with what the button shows (question, then its answer) so voice control matches it.
+      'aria-label': `${r.title}${r.note && r.state !== 'left' ? ` ${r.note}` : ''}, show on the page`,
       onclick: () => highlightField(currentScan?.tabId, r.f.id),
     },
     h('span', { class: 'field-label' }, r.title),
@@ -432,7 +507,7 @@ function card(r: Row): HTMLElement {
   if (r.note) {
     const note = h(r.state === 'left' ? 'div' : 'span', { class: r.out?.status === 'failed' ? 'field-err' : 'field-note' }, r.note);
     if (r.state === 'left') row.append(note);
-    else head.append(note);
+    else head.append(' ', note); // the space keeps "First name Sam" one readable name
   }
 
   // A suggested answer for this question is waiting for approval above: one place to answer, not two.
@@ -472,7 +547,7 @@ function group(title: string, rows: Row[], opts: { open: boolean; hint?: string;
   const d = h(
     'details',
     { class: 'drawer group' },
-    h('summary', {}, h('span', {}, title), h('span', { class: 'count' }, String(rows.length))),
+    h('summary', {}, h('h2', { class: 'group-title' }, title), h('span', { class: 'count' }, String(rows.length))),
     body
   );
   d.open = opts.open;
@@ -1066,6 +1141,7 @@ function onPastedReply(answers: { id: string; answer: string }[]): void {
    ========================================================================= */
 
 function showView(which: 'main' | 'info'): void {
+  const leavingInfo = which === 'main' && !$('view-info')!.hidden;
   $('view-main')!.hidden = which !== 'main';
   $('view-info')!.hidden = which !== 'info';
   $('info-btn')?.setAttribute('aria-pressed', String(which === 'info'));
@@ -1074,6 +1150,7 @@ function showView(which: 'main' | 'info'): void {
     (document.querySelector('#profile-form input') as HTMLInputElement | null)?.focus();
   } else {
     renderFields();
+    if (leavingInfo) $('info-btn')?.focus(); // back where the user opened My info
   }
 }
 
