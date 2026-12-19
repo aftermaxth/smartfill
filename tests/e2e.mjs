@@ -735,7 +735,7 @@ async function run() {
       };
       // R1-01: a "Continue" that sends its form on a page with no step count is never pressed.
       await openFixture('boundary-next-page.html?case=continue-final', 'Final confirmation note');
-      assert.match((await tool('smartfill_next_page')).result, /^refused: The "Continue" button sends the form/);
+      assert.match((await tool('smartfill_next_page')).result, /^refused: (The "Continue" button sends the form|This is the last step)/);
       assert.equal(await page.evaluate(() => window.__submitted), 0, 'a form-sending Continue is not pressed');
       // ...but a form-sending Next on a page that says "Step 1 of 2" is the way to step 2.
       await openFixture('boundary-next-page.html?case=fake-submit-next', 'Short bio');
@@ -760,6 +760,58 @@ async function run() {
       const startDate = zw.questions.find((q) => q.question === 'Robot fair date');
       const badDate = await tool('smartfill_fill_answers', { answers: [{ id: startDate.id, answer: '2027-02-30' }] });
       assert.match(badDate.results[0].result, /^refused: must be a real date/);
+
+      // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
+      const nextOn = async (html, marker) => {
+        await page.setContent(`<form onsubmit="event.preventDefault(); window.__submitted = (window.__submitted || 0) + 1">
+          <label for="q1">${marker}</label><input id="q1">${html}</form>`);
+        await page.evaluate(() => { window.__submitted = 0; window.__hit = []; });
+        await page.bringToFront();
+        await panel.locator('#scan').click();
+        await panel.waitForFunction((t) => (document.querySelector('#fields')?.textContent || '').includes(t), marker, { timeout: 10000 });
+        return (await tool('smartfill_next_page')).result;
+      };
+      const hits = () => page.evaluate(() => window.__hit);
+      // A visual stepper whose current step is its last one: even a plain "Continue" is not pressed.
+      assert.match(
+        await nextOn(`<ol><li>Info</li><li aria-current="step">Review &amp; Finalize</li></ol>
+          <button type="button" onclick="__hit.push('continue')">Continue</button>`, 'Stepper last note'),
+        /^refused: This is the last step/
+      );
+      assert.deepEqual(await hits(), []);
+      // Legal consent and e-signature buttons are final, with "&" too.
+      assert.match(
+        await nextOn(`<p>Step 2 of 4</p><button type="button" onclick="__hit.push('agree')">Agree &amp; Continue</button>`, 'Consent note'),
+        /^refused: This looks like the last page/
+      );
+      assert.match(
+        await nextOn(`<p>Step 3 of 4</p><button type="button" onclick="__hit.push('sign')">Sign &amp; Continue</button>`, 'Signature note'),
+        /^refused: This looks like the last page/
+      );
+      // Spanish submit with an arrow on "Paso 3 de 3".
+      assert.match(
+        await nextOn(`<p>Paso 3 de 3</p><button type="button" onclick="__hit.push('enviar')">Enviar →</button>`, 'Nota final'),
+        /^refused/
+      );
+      assert.deepEqual(await hits(), []);
+      // Icon buttons: the aria-label decides, so "Previous step ›" is never taken for Next.
+      assert.equal(
+        await nextOn(`<p>Step 2 of 4</p><button type="button" aria-label="Previous step" onclick="__hit.push('prev')">›</button>
+          <button type="button" aria-label="Next step" onclick="__hit.push('next')">›</button>`, 'Icon note'),
+        'pressed "Next step"'
+      );
+      assert.deepEqual(await hits(), ['next']);
+      // "Continue with LinkedIn" and "Save & Continue Later" are not the way forward.
+      assert.equal(
+        await nextOn(`<p>Step 1 of 3</p><button type="button" onclick="__hit.push('sso')">Continue with LinkedIn</button>
+          <button type="button" onclick="__hit.push('later')">Save &amp; Continue Later</button>
+          <button type="button" onclick="__hit.push('next')">Next</button>`, 'SSO note'),
+        'pressed "Next"'
+      );
+      assert.deepEqual(await hits(), ['next']);
+      // German Next.
+      assert.equal(await nextOn(`<p>Schritt 2 von 4</p><button type="button" onclick="__hit.push('weiter')">Weiter</button>`, 'Notiz'), 'pressed "Weiter"');
+      await page.evaluate(() => (window.__submitted = 0));
 
       // Notes for later pages also need approval.
       const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });

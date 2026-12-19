@@ -10,7 +10,7 @@ const CONTROL_SEL =
 const QUESTION_CONTROL_SEL =
   'input:not([type="hidden"]):not([type="submit"]):not([type="button"]), textarea, select, [contenteditable="true"], [role="combobox"], [role="radiogroup"], [role="switch"], [role="spinbutton"], [role="textbox"]';
 const DIALOG_SEL = '[role="dialog"], dialog[open], [aria-modal="true"]';
-const BUTTON_SEL = 'button, [role="button"], input[type="submit"]';
+const BUTTON_SEL = 'button, [role="button"], input[type="submit"], input[type="button"]';
 const ANY_INTEREST_SEL = `${CONTROL_SEL}, ${DIALOG_SEL}, ${BUTTON_SEL}`;
 
 /** contains() that also crosses shadow-root boundaries (host -> shadow tree). */
@@ -596,7 +596,11 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
   const ctaEls: Element[] = [];
   for (const btn of rawButtons) {
     if (!isBoxVisible(btn)) continue;
-    const text = norm((btn as HTMLInputElement).value || btn.textContent || btn.getAttribute('aria-label'));
+    // The accessible name first: an aria-label says what an icon button ("›", an <svg>) really does.
+    const text =
+      norm(btn.getAttribute('aria-label')) ||
+      norm(btn instanceof HTMLInputElement ? btn.value : '') ||
+      norm(btn.textContent);
     const role = ctaRole(text);
     if (!text || (role === 'other' && !SUBMIT_CTA_RE.test(text))) continue;
     const disabled =

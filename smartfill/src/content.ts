@@ -295,6 +295,24 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     });
   }
 
+  /**
+   * Where a visual stepper ("1. My Info  2. Experience  3. Review") marks the current step with aria-current:
+   * 'last' when the current item is the stepper's last one, 'earlier' when more come after it.
+   */
+  function stepperPosition(): 'last' | 'earlier' | null {
+    let result: 'last' | 'earlier' | null = null;
+    for (const cur of document.querySelectorAll('[aria-current="step"], [aria-current="true"]')) {
+      const item = cur.closest('li') ?? cur;
+      const parent = item.parentElement;
+      if (!parent) continue;
+      const items = [...parent.children].filter((c) => c.tagName === item.tagName);
+      if (items.length < 2) continue;
+      if (items[items.length - 1] === item) return 'last';
+      result = 'earlier';
+    }
+    return result;
+  }
+
   /** Would clicking this element submit a <form>? (A <button> inside a form submits unless type="button".) */
   function submitsForm(el: Element): boolean {
     if (el instanceof HTMLButtonElement) return el.type === 'submit' && el.form !== null;
@@ -321,12 +339,15 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     }
     if (kinds.size > 1) return { ok: false, reason: `More than one way forward (${[...kinds].join(', ')}). The user picks.` };
     const pageText = visiblePageText(4000);
-    if (looksLikeLastStep(pageText)) return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
+    const stepper = stepperPosition();
+    if (stepper === 'last' || looksLikeLastStep(pageText)) {
+      return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
+    }
     const { c, el } = nexts[0]!;
     // A button that sends its <form> could be the final submit whatever its label says ("Continue" on a review
     // page). Press it only when the page itself says this is an earlier step ("Step 1 of 3").
     const sendsForm = submitsForm(el);
-    if (sendsForm && !looksLikeEarlierStep(pageText)) {
+    if (sendsForm && !(stepper === 'earlier' || (stepper === null && looksLikeEarlierStep(pageText)))) {
       return {
         ok: false,
         reason: `The "${c.text}" button sends the form, and nothing on the page shows this isn't the last step. The user presses it.`,

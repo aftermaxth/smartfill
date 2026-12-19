@@ -24,18 +24,43 @@ export function assertFreeTierModel(model?: string): string {
 // including demographic, legal and sign-off ones, is the user's to fill with SmartFill if they choose
 // (AI answers still wait for their approval). Short keywords carry word boundaries so ordinary labels
 // ("Spinning up services", "Experience with Swift") are not mistaken for secrets.
-export const PROTECTED_RE = new RegExp(
+/** A whole word or phrase: letters and digits around it don't count, underscores do ("user_pin"). Unicode-aware. */
+const W = (alts: string): string => String.raw`(?<![\p{L}\p{N}])(?:${alts})(?![\p{L}\p{N}])`;
+
+const SECRET_WORDS = new RegExp(
   [
-    // Credentials and one-time codes
-    String.raw`password|passcode|new-password|current-password|\bpin\b|security question|maiden name`,
-    String.raw`\bone.?time\b|\botp\b|\b2fa\b|\bmfa\b|\btotp\b|verification code|captcha`,
-    // Government id numbers and money
-    String.raw`\bssn\b|social security|tax.?id|\b(tin|ein|itin)\b|passport|driver'?s?.?licen[cs]e|national.?id`,
-    String.raw`credit ?card|card number|\bcc-(number|csc|exp|name|type|given-name|family-name)|\bcvv\b|\bcvc\b`,
-    String.raw`routing|account number|\biban\b|swift.?(code|bic)|\bbic\b`,
+    // Credentials (English, Spanish, French, German)
+    String.raw`pass(word|phrase|code)|new-password|current-password|secret (access )?key|access key|${W('pin')}`,
+    String.raw`security question|secret question|maiden name|recovery (phrase|code|key)|seed phrase`,
+    String.raw`contrase(ñ|n)a|clave (de acceso|secreta)|c(ó|o)digo (de acceso|secreto)|pregunta (de seguridad|secreta)|apellido de soltera`,
+    String.raw`mot de passe|code (secret|confidentiel)|question secr(è|e)te|nom de jeune fille`,
+    String.raw`passwort|kennwort|geheimzahl|sicherheitsfrage|geburtsname der mutter`,
+    // One-time codes and CAPTCHA
+    String.raw`one.?time.?(code|pass|password|pin|token)|${W('otp|2fa|mfa|totp|m-?tan')}|verification code|authenticat(or|ion) (app )?code`,
+    String.raw`c(ó|o)digo de (verificaci(ó|o)n|un solo uso)|code (de v(é|e)rification|(à|a) usage unique|d'authentification)|deux facteurs`,
+    String.raw`einmalpasswort|best(ä|a)tigungscode|sicherheits-?tan|captcha|anti-?bot|characters (shown )?in the image`,
+    String.raw`caracteres de la imagen|caract(è|e)res (de|dans) l'image|zeichen im bild|sicherheitsabfrage`,
+    // Government id numbers
+    String.raw`${W('ssn')}|social (security|insurance)|national insurance|${W('ni')} (number|no)|tax ?(payer|file|identification)|tax.?id`,
+    String.raw`government.?id|national.?id|passport|driver'?s?.?licen[cs]e|driving licen[cs]e`,
+    String.raw`seguridad social|identificaci(ó|o)n fiscal|pasaporte|licencia de conducir|c(é|e)dula`,
+    String.raw`s(é|e)curit(é|e) sociale|assurance sociale|num(é|e)ro fiscal|identification fiscale|passeport|permis de conduire`,
+    String.raw`steuer-?id|steueridentifikation|steuernummer|sozialversicherung|rentenversicherung|reisepass|f(ü|u)hrerschein|identifikationsnummer|personalausweis`,
+    // Money
+    String.raw`credit ?card(?! (industry|experience|sales|processing|fraud))|debit card|${W('card (number|no)')}|${W('cvv|cvc|csc')}`,
+    String.raw`${W('cc-(number|csc|exp|name|type|given-name|family-name)')}|card security code|security code`,
+    String.raw`routing (number|no|code)|aba routing|bank routing|account number|bank account|checking account|savings account|sort code`,
+    String.raw`${W('bsb|iban')}|swift.?(code|bic)(?! formatter)|clabe|cuenta bancaria|tarjeta de cr(é|e)dito|compte bancaire|carte bancaire`,
+    String.raw`relev(é|e) d'identit(é|e) bancaire|cryptogramme|bankleitzahl|kontonummer|kreditkarte`,
   ].join('|'),
-  'i'
+  'iu'
 );
+// Acronyms that are also ordinary words in some language ("ein", "sin", "nie"): only in capitals.
+const SECRET_ACRONYMS = new RegExp(W('EIN|TIN|ITIN|SIN|NIE|NIF|NIR|NAS|DNI|RFC|CURP|NSS|TFN|BLZ|RIB|SWIFT|BIC|IdNr'), 'u');
+
+export const PROTECTED_RE = {
+  test: (s: string): boolean => SECRET_WORDS.test(s) || SECRET_ACRONYMS.test(s),
+};
 
 export const SUBMIT_CTA_RE =
   /^(submit|check answer|leave this question|return to question|next|finish|confirm|save|pay|sign in|log in|continue|apply)\b/i;
@@ -52,37 +77,88 @@ export const norm = (s: string | null | undefined): string =>
  * are final. Anything else ("Save", "Back", "Save draft") is "other" and never pressed either.
  */
 export type CtaRole = 'next' | 'final' | 'other';
-export const FINAL_CTA_RE =
-  /\b(submit|send|apply|finish|finali[sz]e|complete|done|place order|pay|purchase|sign and|e-?sign|agree and)\b/i;
-export const NEXT_CTA_RE =
-  /\b(next|continue|proceed|save (and|&) (next|continue)|go to (the )?next|review)\b|^\s*[›»→>]\s*$|[›»→]\s*$/i;
+export const FINAL_CTA_RE = new RegExp(
+  W(
+    [
+      String.raw`submit|send|apply|finish|finali[sz]e|complete|done|place order|pay|purchase|e-?sign|sign(?! (in|up|out|on))`,
+      String.raw`agree|accept|acknowledge|certify|attest|authori[sz]e|consent|confirm`,
+      // Spanish, French, German
+      String.raw`enviar|postular(me)?|aplicar|solicitar|finalizar|firmar|aceptar|confirmar`,
+      String.raw`soumettre|envoyer|postuler|valider|terminer|signer|accepter|confirmer`,
+      String.raw`absenden|abschicken|senden|einreichen|bewerben|abschlie(ß|ss)en|unterschreiben|akzeptieren|zustimmen|best(ä|a)tigen`,
+    ].join('|')
+  ),
+  'iu'
+);
+/** Buttons that look like "next" but leave the form, open something else or go back. */
+const NOT_NEXT_CTA_RE = new RegExp(
+  W(
+    [
+      String.raw`back|previous|prev|cancel|later|exit|quit|close|log ?in|sign (in|up)|continue with|job details|next job|similar jobs?|view`,
+      String.raw`anterior|atr(á|a)s|volver|pr(é|e)c(é|e)dent|retour|zur(ü|u)ck`,
+    ].join('|')
+  ),
+  'iu'
+);
+export const NEXT_CTA_RE = new RegExp(
+  W(
+    [
+      String.raw`next|continue|proceed|save (and|&) (next|continue)|go to (the )?next`,
+      String.raw`siguiente|continuar|suivant|continuer|weiter|fortfahren|n(ä|a)chste[rs]?`,
+    ].join('|')
+  ) + String.raw`|^\s*review( (my|your|the))?( application)?\s*$|^\s*(>>|[›»→❯>])\s*$|[›»→❯]\s*$`,
+  'iu'
+);
 export function ctaRole(text: string): CtaRole {
   const t = norm(text);
-  if (!t || t.length > 60) return 'other';
-  if (FINAL_CTA_RE.test(t)) return 'final';
+  if (!t) return 'other';
+  if (FINAL_CTA_RE.test(t)) return 'final'; // even in a long label: a final button is never pressed
+  if (t.length > 60) return 'other';
+  if (NOT_NEXT_CTA_RE.test(t)) return 'other';
   if (NEXT_CTA_RE.test(t)) return 'next';
   return 'other';
 }
 
-/** "Step 3 of 3" or "Step 3/3": the last page of a multi-step form, where even a Continue may submit. */
-/** True when the page says it is an earlier step ("Step 1 of 3") and never the last one. */
-export function looksLikeEarlierStep(pageText: string): boolean {
-  let earlier = false;
-  for (const m of pageText.matchAll(/\bstep\s*(\d{1,2})\s*(?:of|\/)\s*(\d{1,2})\b/gi)) {
-    const n = Number(m[1]);
-    const total = Number(m[2]);
-    if (total < 2) continue;
-    if (n >= total) return false;
-    if (n >= 1) earlier = true;
-  }
-  return earlier;
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+const NUM = String.raw`\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten`;
+/** "Step 2 of 4", "Step: 3/3", "Step #4 of 4", "Page 2 of 2", "Paso 3 de 3", "Étape 3 sur 3", "Schritt 3 von 3". */
+const STEP_RE = new RegExp(
+  String.raw`(?<![\p{L}])(?:step|page|section|paso|p(?:á|a)gina|secci(?:ó|o)n|(?:é|e)tape|schritt|seite|abschnitt)\s*[:#]?\s*(${NUM})\s*(?:of|\/|de|sur|von|aus)\s*(${NUM})(?![\p{L}\p{N}])`,
+  'giu'
+);
+/** A bare "2 of 4" or "4 / 4" (spaces around): only ever used to stop, never to go on. */
+const BARE_STEP_RE = /(?<![\d/])(\d{1,2}) (?:\/|of) (\d{1,2})(?![\d/])/gi;
+const FINAL_STEP_WORDS_RE = new RegExp(
+  W(
+    String.raw`final (step|page|review|confirmation|submission)|last (step|page)|paso final|revisi(ó|o)n final|(é|e)tape finale|validation finale|letzter schritt`
+  ),
+  'iu'
+);
+
+function toNumber(s: string): number {
+  return NUMBER_WORDS[s.toLowerCase()] ?? Number(s);
 }
 
+/** Every "step N of M" on the page, as [N, M]. */
+function stepPositions(pageText: string, bare: boolean): [number, number][] {
+  const out: [number, number][] = [];
+  for (const m of pageText.matchAll(STEP_RE)) out.push([toNumber(m[1]!), toNumber(m[2]!)]);
+  if (bare) for (const m of pageText.matchAll(BARE_STEP_RE)) out.push([Number(m[1]), Number(m[2])]);
+  return out.filter(([, total]) => total > 1);
+}
+
+/** True when the page says it is an earlier step ("Step 1 of 3") and never the last one. */
+export function looksLikeEarlierStep(pageText: string): boolean {
+  const steps = stepPositions(pageText, false);
+  return steps.length > 0 && steps.every(([n, total]) => n >= 1 && n < total) && !FINAL_STEP_WORDS_RE.test(pageText);
+}
+
+/** The last page of a multi-step form, where even a Continue may submit: "Step 3 of 3", "4 / 4", "Final step". */
 export function looksLikeLastStep(pageText: string): boolean {
-  for (const m of pageText.matchAll(/\bstep\s*(\d{1,2})\s*(?:of|\/)\s*(\d{1,2})\b/gi)) {
-    if (Number(m[1]) >= Number(m[2]) && Number(m[2]) > 1) return true;
-  }
-  return false;
+  if (FINAL_STEP_WORDS_RE.test(pageText)) return true;
+  return stepPositions(pageText, true).some(([n, total]) => n >= total);
 }
 
 const UNIT_ALIASES: Record<string, string[]> = {

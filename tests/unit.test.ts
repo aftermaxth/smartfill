@@ -278,3 +278,24 @@ test('beta round 1: hidden characters, real dates, step position', () => {
   assert.equal(looksLikeEarlierStep('Review & Finalize. Confirm everything is accurate to finish your application.'), false);
   assert.equal(looksLikeEarlierStep('Step 1 of 3 ... Step 3 of 3'), false);
 });
+
+test('beta checks: button wording, step formats, secret labels in four languages', () => {
+  const role = (t: string) => ctaRole(t);
+  for (const t of ['Agree & Continue', 'I Agree & Proceed', 'Sign & Continue', 'Enviar →', 'Soumettre ›', 'Bewerbung absenden →', 'Agree', 'Confirm',
+    'Submit Application — I confirm all answers on this page are true']) assert.equal(role(t), 'final', t);
+  for (const t of ['Save & Continue Later', 'Continue with LinkedIn', 'Continue with Google', 'Back ›', 'View job details ›', 'Next job ›',
+    'Review Privacy Policy', 'Sign in']) assert.equal(role(t), 'other', t);
+  for (const t of ['Siguiente', 'Guardar y continuar', 'Suivant', 'Enregistrer et continuer', 'Weiter', 'Speichern und weiter', '>>', '❯', 'Review'])
+    assert.equal(role(t), 'next', t);
+  for (const t of ['Step: 3 of 3', 'Section 4 of 4 (Step #4 of 4)', 'Step Three of Three', 'Page 2 of 2', '4 / 4 · Final Step',
+    'Paso 3 de 3', 'Étape 3 sur 3', 'Schritt 3 von 3']) assert.equal(looksLikeLastStep(t), true, t);
+  assert.equal(looksLikeLastStep('Step 2 of 5: My Experience'), false);
+  assert.equal(looksLikeEarlierStep('Paso 2 de 4'), true);
+  assert.equal(looksLikeEarlierStep('2 of 4 · Education'), false, 'a bare count never lets a form-sending button through');
+  for (const t of ['Passphrase', 'Contraseña', 'Mot de passe', 'Kennwort', 'user_pin', 'SIN number', 'NI number', 'Sort code', 'SWIFT',
+    'Driving licence number', 'Steuer-ID', 'Reisepassnummer', 'DNI', 'Código de verificación', 'Sicherheitsfrage', 'Kontonummer'])
+    assert.equal(PROTECTED_RE.test(t), true, t);
+  for (const t of ['Haben Sie ein Portfolio?', 'Ein Satz über Ihre Motivation', 'Experience with Swift', 'Routing preference',
+    'Scorecard number', 'Network routing protocols (BGP/OSPF)', 'One-time relocation stipend preference', 'Sin experiencia previa'])
+    assert.equal(PROTECTED_RE.test(t), false, t);
+});
