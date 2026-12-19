@@ -1,4 +1,4 @@
-import { comboDisplayValue, isBoxVisible, MATH_WRAPPER_SEL, queryAllDeep, type SensedField } from './sense.ts';
+import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { norm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
@@ -483,6 +483,35 @@ const DRIVERS: Driver[] = [
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('blur', { bubbles: true }));
       }
+    },
+  },
+  {
+    // Tag boxes: type each item and press Enter, like a person, then check the chips appeared.
+    id: 'tags',
+    score: (f) =>
+      f.ir.kind === 'input' && looksLikeTagInput(f.el, `${f.ir.label} ${f.ir.prompt}`) ? 60 : 0,
+    read: (f) => {
+      const inp = f.el as HTMLInputElement;
+      const chips = tagChips(inp);
+      return chips.length ? chips.join(', ') : norm(inp.value);
+    },
+    write: async (f, val) => {
+      const inp = f.el as HTMLInputElement;
+      const items = val.split(/\s*[,;\n]\s*/).map((s) => s.trim()).filter(Boolean);
+      const before = tagChips(inp).length;
+      for (const [i, item] of items.entries()) {
+        focusEl(inp);
+        setNativeValue(inp, item);
+        emitKeys(inp, 'Enter'); // a script-made Enter never submits a form
+        await sleep(30);
+        if (i === 0 && tagChips(inp).length === before) {
+          // Enter didn't make a chip: it's an ordinary text box after all.
+          setNativeValue(inp, val);
+          inp.dispatchEvent(new Event('blur', { bubbles: true }));
+          return;
+        }
+      }
+      return tagChips(inp).join(', ');
     },
   },
   {

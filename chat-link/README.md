@@ -43,7 +43,8 @@ into the **Link your chat AI** box in the panel. A green **Chat** light in the p
 The link lasts until you close the chat session or the browser, or press **Unlink chat AI** in My info.
 
 **You approve every answer.** What the chat suggests appears in the panel under "Check before filling". Edit any
-answer, clear one to skip it, then press **Fill**, or **Discard** them all. The chat waits up to a minute for you.
+answer, clear one to skip it, then press the Fill button (it says how many, for example **Fill these 2 answers**), or **Discard** them all.
+The chat waits up to a minute for you; after that the answers stay in the panel for you to approve later.
 
 ## Tools the chat AI gets
 
@@ -56,9 +57,13 @@ answer, clear one to skip it, then press **Fill**, or **Discard** them all. The 
 
 ## No MCP? Copy and paste
 
-In the side panel's "Left for you" group, **Ask a chat AI** copies the open questions and the job posting
-as a prompt for any chat (ChatGPT, Claude, Gemini). Paste the chat's reply anywhere in the panel: its answers
-are checked the same way and wait for your approval before anything is filled.
+In the side panel's "Left for you" group, **Ask a chat AI** copies the open questions, the job posting and an
+"About me" section (the work and education lines from My info, salary only if you allow it) as a prompt for any
+chat (ChatGPT, Claude, Gemini). Paste the chat's reply anywhere on the panel's main page (not inside My info): its
+answers are checked the same way and wait for your approval before anything is filled.
+
+The button is hidden while a chat AI is linked (ask that chat instead) and when the only open questions are file
+uploads.
 
 ## Safety
 

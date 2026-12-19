@@ -385,7 +385,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
       </div>
 
       <div class="win panel">
-        <div class="tb"><img src="img/icon32.png" alt=""><span>SmartFill <small style="font-weight:400">careers.example.com</small></span><i>×</i></div>
+        <div class="tb"><img src="img/icon32.png" alt=""><span>SmartFill <small style="font-weight:400">careers.example.com</small></span><i aria-hidden="true">↻</i><i aria-hidden="true" style="width:auto;padding:0 5px;margin-left:2px">My info</i></div>
         <div class="pbody" id="pbody"></div>
         <div class="status" role="status" aria-live="polite"><span id="status">Found 13 questions.</span><span class="prog" id="prog" hidden><i></i></span></div>
       </div>
@@ -406,8 +406,8 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         <div class="mini"><p style="margin:0"><b>11 answers</b> ready from your info.</p><span class="btn def">Fill 11 answers</span></div>
         <h3><span class="num">2</span>Press Fill</h3><p>SmartFill finds the questions by itself, fills what it knows and reads each field back to make sure the answer stuck.</p>
       </div></div>
-      <div class="win"><div class="tb"><span>What's left</span></div><div class="wb">
-        <div class="mini"><input class="f" placeholder="Type your answer and press Enter" aria-label="Answer example" readonly><span class="f" style="display:block">Gender ▾</span></div>
+      <div class="win"><div class="tb"><span>Left for you</span></div><div class="wb">
+        <div class="mini"><input class="f" placeholder="Type your answer and press Enter" aria-label="Answer example" readonly><input class="f" placeholder="Type one of: Female, Male, Non-binary..." aria-label="Choice example" readonly></div>
         <h3><span class="num">3</span>Answer what's left</h3><p>Answer once and it's remembered for next time. AI can draft the rest for you to check.</p>
       </div></div>
       <div class="win"><div class="tb"><span>Next page</span></div><div class="wb">
@@ -458,7 +458,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
       </div></div>
       <div class="win"><div class="tb"><span>Link Claude</span><b class="new">NEW</b></div><div class="wb">
         <p>The chat link lets Claude Desktop read the application, propose answers and move to the next page, all from a chat on your computer. You link it once with a code:</p>
-        <div class="code8"><b>1234-5678</b><em>typed into the panel</em></div>
+        <div class="code8"><b>1234-5678</b><em>typed into the panel (again after Chrome restarts)</em></div>
         <a class="btn" href="agent.html">Read the setup guide</a>
       </div></div>
     </div>
@@ -499,9 +499,9 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     <div class="faq">
       <details><summary>Does SmartFill submit applications for me?</summary><p>No, never. It fills and checks fields, and can press Next to reach the next page. You review the form and press Submit yourself.</p></details>
       <details><summary>Do I need an AI key?</summary><p>No. SmartFill fills from your saved info without any AI. AI only drafts answers to questions your info doesn't cover, and only if you set it up.</p></details>
-      <details><summary>What about multi-page applications?</summary><p>Press Next page in the panel (or Next on the form) and SmartFill picks up the new questions by itself. It only presses a Next or Continue button, and only when there's exactly one. On the last page, Submit is yours. The panel stays open beside the form the whole time.</p></details>
+      <details><summary>What about multi-page applications?</summary><p>Press Next page in the panel (or Next on the form) and SmartFill picks up the new questions by itself. It only presses a Next, Continue or Proceed button, only when there's one clear way forward, and never on a page that says it's the last step. On the last page, Submit is yours. The panel stays open beside the form the whole time.</p></details>
       <details><summary>Can Claude fill the application for me?</summary><p>Claude Desktop can, through the optional chat link: it reads the questions and the job posting, proposes answers and moves to the next page. Every answer waits in the SmartFill panel for your approval, and Submit stays yours. The <a href="agent.html">chat AI guide</a> walks through setup.</p></details>
-      <details><summary>Can it fill demographic or legal questions?</summary><p>Yes, if you want it to. Answer them once, or approve an AI draft, and SmartFill fills them on your next application. Only passwords, card and ID numbers and one-time codes are off-limits.</p></details>
+      <details><summary>Can it fill demographic or legal questions?</summary><p>Yes, if you want it to. Answer them once, or approve an AI draft, and SmartFill fills them on your next application. Only secret fields are off-limits: passwords and security questions, one-time codes and CAPTCHAs, ID and tax numbers, and card and bank details.</p></details>
       <details><summary>Why does it ask to read and change data on all websites?</summary><p>Job applications live on thousands of different company and hiring sites, so SmartFill can't list them in advance. It reads forms inside your browser and changes them only when you ask it to fill.</p></details>
       <details><summary>Where can I try it safely?</summary><p>On the <a href="try.html">practice application</a>: a made-up company with the tricky widgets real sites use, over three steps. Nothing you type leaves the page.</p></details>
     </div>
@@ -789,30 +789,33 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     } else if (phase === 'thinking') {
       hero = `<p>Asking AI about 2 questions. Your contact details and secret fields are not sent.</p><button class="btn" disabled>Drafting…</button>${NOTE}`;
     } else if (phase === 'review') {
-      hero = `<p><b>Check before filling.</b> Suggested by AI (sample answers). Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
+      hero = `<p><b>Check before filling.</b> Suggested by AI (Google Gemini). Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
         <div class="review">${ai.map(([t], i) => `<label for="rv-${i}">${esc(t)}</label>${i ? `<textarea id="rv-${i}" rows="4">${esc(drafts[i])}</textarea>` : `<input id="rv-${i}" value="${esc(drafts[i])}">`}`).join('')}</div>
         <button class="btn def" data-act="approve">Fill these 2 answers</button><button class="btn" data-act="discard">Discard</button>`;
     } else if (phase === 'aifill') {
       hero = `<p>Filling your approved answers…</p><button class="btn" disabled>Filling</button>${NOTE}`;
     } else if (phase === 'next') {
       const n = 11 + aiDone.filter(Boolean).length;
-      hero = `<p><b>Page 1 is done.</b> ${n} answers filled and checked. Step 2 of 2 is next.</p><button class="btn def" data-act="next">Next page</button><p class="note">SmartFill presses Next or Continue, never Submit.</p>`;
+      const open = ai.length - aiDone.filter(Boolean).length;
+      hero = open
+        ? `<p><b>${open} question${open === 1 ? '' : 's'}</b> left for you below. Check the page, then go to the next page. SmartFill picks up the next step by itself.</p><button class="btn" data-act="next">Next page</button>${NOTE}`
+        : `<p><b>All filled.</b> Check the page, then go to the next page. SmartFill picks up the next step by itself.</p><button class="btn def" data-act="next">Next page</button>${NOTE}`;
     } else if (phase === 'turning') {
-      hero = `<p>Pressing “Next: Self-identification”…</p><button class="btn" disabled>Next page</button><p class="note">SmartFill presses Next or Continue, never Submit.</p>`;
+      hero = `<p>Pressing “Next: Self-identification”…</p><button class="btn" disabled>Next page</button>${NOTE}`;
     } else if (phase === 'done') {
-      hero = `<p><b>Last page.</b> 2 questions left for you below. Answer them, check the form, then press Submit yourself.</p><button class="btn" data-act="replay">Replay the demo</button><p class="note">No Next page here: the only way on is Submit, and that's yours.</p>`;
+      hero = `<p><b>2 questions</b> left for you below. Check the page, then press Submit yourself.</p><button class="btn" data-act="replay">Replay the demo</button>${NOTE}`;
     }
 
     let groups = '';
     if (phase === 'done') {
-      groups = group('Your own answers', yours.length, yours.map(([t, sel]) => row('left', t, '', sel)).join(''), true, "Questions about you that your info doesn't cover yet. Answer once and SmartFill remembers.");
+      groups = group('Left for you', yours.length, yours.map(([t, sel]) => row('left', t, '', sel)).join(''), true, 'Type an answer and press Enter. SmartFill fills it and remembers it for next time.');
     } else {
       const pending = phase === 'ready' || phase === 'filling';
       const readyRows = ready.map(([t, v], i) => (pending && i >= filled ? row(phase === 'filling' && i === filled ? 'now' : '', t, v) : '')).join('');
       const doneRows =
         ready.map(([t, v], i) => (i < filled ? row(i === flashRow ? 'done flash' : 'done', t, v) : '')).join('') +
         ai.map(([t], i) => (aiDone[i] ? row('done', t, aiDone[i]) : '')).join('');
-      const leftRows = leftAi.map(([t]) => row('left', t, phase === 'review' ? 'to check' : '')).join('');
+      const leftRows = leftAi.map(([t]) => row('left', t, phase === 'review' ? 'waiting for your check above' : '')).join('');
       const doneCount = filled + aiDone.filter(Boolean).length;
       groups =
         group('Left for you', leftAi.length, leftRows, true, 'AI can draft these, or type your own answer.') +
@@ -841,10 +844,15 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
           await wait(90);
         }
         progress(null);
-        phase = 'filled';
-        setStatus('Filled 11 answers. Each one checked.');
+        setStatus('Filled 11 answers.');
         if (reduce) nudge('page');
         if (!fast) { await wait(500); view('panel'); }
+        // Like the real panel, Fill goes straight on to AI drafts for what your info doesn't cover.
+        phase = 'thinking';
+        render();
+        await wait(1100);
+        phase = 'review';
+        setStatus('AI drafted 2 answers. Check them above, then fill.');
       } else if (act === 'ask') {
         phase = 'thinking';
         render();
@@ -861,19 +869,20 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
         progress(null);
         aiDone = drafts.map((d) => d || '');
         phase = 'next';
-        setStatus('Page 1 is filled and checked.');
+        setStatus('Filled 2 answers.');
         if (!fast) { await wait(500); view('panel'); }
       } else if (act === 'discard') {
         phase = 'next';
-        setStatus('Discarded. Type your own answers, or go on.');
+        setStatus('Discarded. Nothing was filled.');
       } else if (act === 'next') {
         phase = 'turning';
+        setStatus('Pressed "Next: Self-identification". Looking at the next page...');
         render();
         if (!fast) view('page');
         await turnPage();
         phase = 'done';
         yours.forEach(([, sel]) => $(sel).classList.add('warn'));
-        setStatus('Pressed “Next”. Found 2 questions on step 2.');
+        setStatus('Found 2 questions.');
         nudge('panel');
       } else if (act === 'replay') {
         reset();

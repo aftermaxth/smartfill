@@ -694,7 +694,9 @@ async function run() {
       const skillRes = filled.results.find((r) => r.id === skills.id);
       assert.equal(skillRes.result, 'filled', JSON.stringify(filled));
       assert.match(filled.results.find((r) => r.id === '0:sf_999').result, /^refused/);
-      assert.equal(await page.locator('#skill-in').inputValue(), 'Python, ROS');
+      // A tag box gets one chip per item, each entered with Enter.
+      assert.deepEqual(await page.locator('#tags .chip').allTextContents(), ['Python', 'ROS']);
+      assert.equal(await page.locator('#skill-in').inputValue(), '');
       assert.equal(filled.submitted, false);
 
       // Declining sends nothing to the page.

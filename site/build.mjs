@@ -50,7 +50,7 @@ swap('</style>', `</style>\n${BAR_CSS}`);
 swap(
   '<body>',
   `<body>
-<div class="sf-demo"><p><b>Practice application.</b> Acme Robotics is made up and nothing you type leaves this page. With SmartFill installed, open its side panel and press Fill.</p><a href="index.html">Back to SmartFill</a></div>`
+<div class="sf-demo"><p><b>Practice application.</b> Acme Robotics is made up and nothing you type leaves this page. With SmartFill installed, open its side panel and press Fill (the first time, Add my info).</p><a href="index.html">Back to SmartFill</a></div>`
 );
 swap(
   'onsubmit="event.preventDefault(); window.__submitted = (window.__submitted||0)+1;"',

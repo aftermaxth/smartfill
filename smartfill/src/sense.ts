@@ -379,8 +379,33 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
   if (kind === 'editable') return norm(el.textContent);
   // A slider always has some value; only count it as answered once it moved off its default.
   if (el instanceof HTMLInputElement && el.type === 'range' && el.value === (el.getAttribute('value') ?? el.min)) return '';
+  // A tag box ("press Enter after each"): its answer is the chips, not the empty box.
+  if (el instanceof HTMLInputElement && !el.value.trim()) {
+    const chips = tagChips(el);
+    if (chips.length) return chips.join(', ');
+  }
   if ('value' in el) return String((el as HTMLInputElement).value ?? '');
   return norm(el.textContent);
+}
+
+const CHIP_CLASS_RE = /(^|[\s_-])(chips?|tags?|tokens?|pills?)($|[\s_-])/i;
+
+/** The chips already made next to a tag box ("Python", "ROS"), without their remove "×". */
+export function tagChips(inp: HTMLInputElement): string[] {
+  const box = inp.parentElement;
+  if (!box) return [];
+  return [...box.children]
+    .filter((c) => c !== inp && !c.contains(inp) && CHIP_CLASS_RE.test(c.getAttribute('class') ?? ''))
+    .map((c) => norm(c.textContent).replace(/\s*[×✕✖]$/, ''))
+    .filter(Boolean);
+}
+
+/** A text box that turns each entry into a chip when Enter is pressed. */
+export function looksLikeTagInput(el: Element, labelText: string): boolean {
+  if (!(el instanceof HTMLInputElement) || !/^(text|search)?$/.test(el.getAttribute('type') ?? '')) return false;
+  if (/press enter|enter after each|hit enter|\btags?\b/i.test(`${labelText} ${el.placeholder}`)) return true;
+  const box = el.parentElement;
+  return !!box && (CHIP_CLASS_RE.test(box.getAttribute('class') ?? '') || tagChips(el).length > 0);
 }
 
 /**
