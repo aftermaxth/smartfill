@@ -165,7 +165,7 @@ description from `store/LISTING.md`, and upload the new screenshots.
 | P0-1 keys out of the repo folder | Done: both moved to `%USERPROFILE%\SmartFill-keys\`; `.gitignore` still ignores them. Keep an offline backup of the key (password manager or USB). |
 | P0-2 clean release build | Done (`npm run dist`). |
 | P0-3 chat-link package | Done (package.json, release check, lockfile, workflow template). Needs the npm trusted publisher configured at release. |
-| P0-4 link auth | Done. Store id pinning waits for the Chrome Web Store id. |
+| P0-4 link auth | Done, including pinning to the store id. |
 | P0-5 approval gate + allowlists | Done. |
 | P0-6 isolation, vars, prompt check, redaction | Done. `additionalProperties: false` is enforced in code, not in the Gemini schema (not every Gemini schema mode accepts it). |
 | P0-7 endpoint pinning | Done. |

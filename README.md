@@ -13,7 +13,9 @@ real extension on).
 
 ## Install
 
-SmartFill is on its way to the Chrome Web Store. Until then, load it from this repo:
+Get SmartFill from the [Chrome Web Store](https://chromewebstore.google.com/detail/smartfill/bfbbhglppelhiagpaddmbhmiecmndpah).
+
+To run it from source instead:
 
 1. Install [Node.js](https://nodejs.org) 18 or later, then run `npm install` and `npm run build` in this folder.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the `smartfill/` folder.
