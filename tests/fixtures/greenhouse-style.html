@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Boreal Forge Robotics - Mechanical &amp; Manufacturing Engineering Intern (Summer 2027)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, sans-serif; margin: 0; background: #f6f7f9; color: #1f2937; }
+  header { background: #162235; color: #fff; padding: 20px 32px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header .meta { font-size: 13px; color: #cbd5e1; }
+  main { max-width: 760px; margin: 24px auto; background: #fff; border-radius: 10px; padding: 28px 32px; box-shadow: 0 2px 10px #0001; }
+  .posting-summary { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 18px; margin-bottom: 24px; font-size: 14px; color: #475569; }
+  .q { margin: 18px 0; position: relative; }
+  .q > label, .q > .t, fieldset.q > legend { display: block; font-weight: 600; margin-bottom: 6px; padding: 0; }
+  .req { color: #c0392b; }
+  input[type=text], input[type=email], input[type=tel], input[type=url], textarea, select {
+    font: inherit; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%; background: #fff;
+  }
+  fieldset.q { border: 0; padding: 0; margin: 18px 0; }
+  .chk { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 6px 0; cursor: pointer; }
+  .chk input { width: auto; }
+  /* intl-tel-input style phone field */
+  .iti { display: flex; gap: 8px; align-items: stretch; position: relative; }
+  .iti__country-container { display: flex; align-items: center; gap: 4px; position: relative; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px; background: #fff; }
+  .iti__selected-country { border: 0; background: transparent; padding: 8px 4px; cursor: pointer; font: inherit; white-space: nowrap; }
+  .iti__country-search { width: 42px !important; padding: 4px !important; border: 0 !important; border-left: 1px solid #e2e8f0 !important; border-radius: 0 !important; font-size: 13px !important; outline: none; }
+  .iti__listbox { position: absolute; left: 0; top: 100%; margin-top: 4px; min-width: 260px; max-height: 210px; overflow-y: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 8px 20px #0002; z-index: 60; padding: 4px 0; }
+  .iti__option { padding: 7px 12px; cursor: pointer; font-size: 14px; }
+  .iti__option:hover { background: #eef2ff; }
+  /* react-select style dropdowns */
+  .select__container { position: relative; }
+  .select__control { display: flex; align-items: center; min-height: 40px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 2px 10px; background: #fff; cursor: pointer; gap: 6px; }
+  .select__value-container { flex: 1; display: flex; align-items: center; min-height: 28px; position: relative; }
+  .select__placeholder { color: #94a3b8; }
+  .select__single-value { color: #1f2937; }
+  .select__input-container { display: inline-flex; align-items: center; }
+  .select__input { width: 14px !important; min-width: 14px; height: 22px; border: 0 !important; padding: 0 !important; margin: 0 !important; background: transparent !important; outline: none; font: inherit; }
+  .select__indicators { color: #64748b; font-size: 12px; user-select: none; }
+  .select__menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 8px 20px #0002; z-index: 50; max-height: 220px; overflow-y: auto; padding: 4px 0; }
+  .select__option { padding: 8px 12px; cursor: pointer; font-size: 14px; }
+  .select__option:hover, .select__option--is-focused { background: #eef2ff; }
+  /* Greenhouse Attach / Dropbox / Google Drive / Enter manually widget */
+  .attach-widget { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; background: #fafafa; }
+  .attach-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .attach-actions button { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+  .attach-status { font-size: 13px; color: #64748b; margin-top: 6px; }
+  .manual-entry { margin-top: 10px; }
+  /* Education block */
+  .edu-block { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 18px; margin: 22px 0; background: #fcfcfd; }
+  .edu-block h3 { margin: 0 0 12px; font-size: 16px; }
+  .edu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .actions { margin-top: 26px; display: flex; justify-content: flex-end; }
+  .actions button[type=submit] { font: inherit; font-weight: 600; padding: 11px 24px; border: 0; border-radius: 6px; background: #162235; color: #fff; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mechanical &amp; Manufacturing Engineering Intern (Summer 2027)</h1>
+  <div class="meta">Boreal Forge Robotics &nbsp;·&nbsp; Bellingham, WA &nbsp;·&nbsp; Internship</div>
+</header>
+
+<main>
+  <section class="posting-summary">
+    Join Boreal Forge Robotics on our Bellingham prototyping floor. Summer interns design precision assembly fixtures,
+    validate thermal test rigs, and partner with machining leads to bring modular robotic actuator subassemblies from CAD
+    concepts into repeatable pilot production.
+  </section>
+
+  <form id="gh-form" novalidate onsubmit="event.preventDefault(); window.__submitted = (window.__submitted || 0) + 1;">
+    <div class="q">
+      <label for="first_name">First Name <span class="req">*</span></label>
+      <input id="first_name" name="first_name" type="text" required>
+    </div>
+
+    <div class="q">
+      <label for="last_name">Last Name <span class="req">*</span></label>
+      <input id="last_name" name="last_name" type="text" required>
+    </div>
+
+    <div class="q">
+      <label for="preferred_name">Preferred Name</label>
+      <input id="preferred_name" name="preferred_name" type="text">
+    </div>
+
+    <div class="q">
+      <label for="email">Email <span class="req">*</span></label>
+      <input id="email" name="email" type="email" required>
+    </div>
+
+    <!-- Country (react-select) -->
+    <div class="q">
+      <label id="lbl-country" for="country">Country <span class="req">*</span></label>
+      <div class="select__container" id="country" data-rs="country" data-required="true">
+        <div class="select__control">
+          <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-country" tabindex="0">
+            <div class="select__placeholder">Select...</div>
+            <div class="select__single-value" hidden></div>
+          </div>
+          <div class="select__input-container">
+            <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+          </div>
+          <div class="select__indicators">▾</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- intl-tel Phone with country picker + nameless required text input + #phone (tel) -->
+    <div class="q">
+      <label for="phone" id="lbl-phone">Phone <span class="req">*</span></label>
+      <div class="iti iti--allow-dropdown" id="iti-phone">
+        <div class="iti__country-container">
+          <button type="button" class="iti__selected-country" id="phone_country_btn" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Phone country code">+1 ▾</button>
+          <input class="iti__country-search" type="text" required placeholder="+1" aria-label="">
+        </div>
+        <input id="phone" name="phone" type="tel" required autocomplete="tel" placeholder="(555) 555-5555">
+      </div>
+    </div>
+
+    <!-- Resume/CV Attach / Dropbox / Google Drive / Enter manually widget -->
+    <div class="q file-question">
+      <div class="t">Resume/CV <span class="req">*</span></div>
+      <div class="attach-widget" id="resume-widget" data-manual-id="resume_text" data-manual-ph="Paste resume text">
+        <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" style="display:none">
+        <div class="attach-actions">
+          <button type="button" class="btn-attach"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1v9M4 5l4-4 4 4M2 12v2h12v-2"/></svg> Attach</button>
+          <button type="button" class="btn-dropbox">Dropbox</button>
+          <button type="button" class="btn-gdrive">Google Drive</button>
+          <button type="button" class="btn-manual">Enter manually</button>
+        </div>
+        <div class="attach-status">Accepted file types: pdf, doc, docx</div>
+      </div>
+    </div>
+
+    <!-- Cover Letter Attach / Dropbox / Google Drive / Enter manually widget -->
+    <div class="q file-question">
+      <div class="t">Cover Letter</div>
+      <div class="attach-widget" id="cover-widget" data-manual-id="cover_letter_text" data-manual-ph="Paste cover letter text">
+        <input id="cover_letter" name="cover_letter" type="file" accept=".pdf,.doc,.docx" style="display:none">
+        <div class="attach-actions">
+          <button type="button" class="btn-attach"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1v9M4 5l4-4 4 4M2 12v2h12v-2"/></svg> Attach</button>
+          <button type="button" class="btn-dropbox">Dropbox</button>
+          <button type="button" class="btn-gdrive">Google Drive</button>
+          <button type="button" class="btn-manual">Enter manually</button>
+        </div>
+        <div class="attach-status">Accepted file types: pdf, doc, docx</div>
+      </div>
+    </div>
+
+    <!-- Education block (School / Degree / Discipline / Start & End dates) -->
+    <section class="edu-block" aria-label="Education">
+      <h3>Education</h3>
+      <div class="edu-row">
+        <div class="q">
+          <label id="lbl-school" for="edu_school">School <span class="req">*</span></label>
+          <div class="select__container" id="edu_school" data-rs="school">
+            <div class="select__control">
+              <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-school" tabindex="0">
+                <div class="select__placeholder">Select...</div>
+                <div class="select__single-value" hidden></div>
+              </div>
+              <div class="select__input-container">
+                <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+              </div>
+              <div class="select__indicators">▾</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="q">
+          <label id="lbl-degree" for="edu_degree">Degree <span class="req">*</span></label>
+          <div class="select__container" id="edu_degree" data-rs="degree">
+            <div class="select__control">
+              <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-degree" tabindex="0">
+                <div class="select__placeholder">Select...</div>
+                <div class="select__single-value" hidden></div>
+              </div>
+              <div class="select__input-container">
+                <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+              </div>
+              <div class="select__indicators">▾</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="q">
+        <label id="lbl-discipline" for="edu_discipline">Discipline <span class="req">*</span></label>
+        <div class="select__container" id="edu_discipline" data-rs="discipline">
+          <div class="select__control">
+            <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-discipline" tabindex="0">
+              <div class="select__placeholder">Select...</div>
+              <div class="select__single-value" hidden></div>
+            </div>
+            <div class="select__input-container">
+              <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+            </div>
+            <div class="select__indicators">▾</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="edu-row">
+        <div class="q">
+          <label id="lbl-edu-start-m" for="edu_start_month">Start date month</label>
+          <div class="select__container" id="edu_start_month" data-rs="startMonth">
+            <div class="select__control">
+              <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="lbl-edu-start-m" tabindex="0">
+                <div class="select__placeholder">Select...</div>
+                <div class="select__single-value" hidden></div>
+              </div>
+              <div class="select__input-container">
+                <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+              </div>
+              <div class="select__indicators">▾</div>
+            </div>
+          </div>
+        </div>
+        <div class="q">
+          <label for="edu_start_year">Start date year</label>
+          <input id="edu_start_year" name="edu_start_year" type="text" placeholder="YYYY">
+        </div>
+      </div>
+
+      <div class="edu-row">
+        <div class="q">
+          <label id="lbl-edu-end-m" for="edu_end_month">End date month</label>
+          <div class="select__container" id="edu_end_month" data-rs="endMonth">
+            <div class="select__control">
+              <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="lbl-edu-end-m" tabindex="0">
+                <div class="select__placeholder">Select...</div>
+                <div class="select__single-value" hidden></div>
+              </div>
+              <div class="select__input-container">
+                <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+              </div>
+              <div class="select__indicators">▾</div>
+            </div>
+          </div>
+        </div>
+        <div class="q">
+          <label for="edu_end_year">End date year</label>
+          <input id="edu_end_year" name="edu_end_year" type="text" placeholder="YYYY">
+        </div>
+      </div>
+    </section>
+
+    <div class="q">
+      <label for="linkedin">LinkedIn Profile</label>
+      <input id="linkedin" name="linkedin" type="url" placeholder="https://">
+    </div>
+
+    <div class="q">
+      <label for="website">Website / Portfolio</label>
+      <input id="website" name="website" type="url" placeholder="https://">
+    </div>
+
+    <!-- Checkbox group of date ranges -->
+    <fieldset class="q" id="avail-group">
+      <legend>Which summer 2027 internship start/end dates are you available for? (Select all that apply) <span class="req">*</span></legend>
+      <label class="chk"><input type="checkbox" name="avail_window" value="5/24 - 8/20"> 5/24 - 8/20</label>
+      <label class="chk"><input type="checkbox" name="avail_window" value="6/14 - 9/10"> 6/14 - 9/10</label>
+      <label class="chk"><input type="checkbox" name="avail_window" value="7/05 - 9/24"> 7/05 - 9/24</label>
+    </fieldset>
+
+    <div class="q">
+      <label id="lbl-hear" for="hear_about">How did you hear about this job? <span class="req">*</span></label>
+      <div class="select__container" id="hear_about" data-rs="hearAbout">
+        <div class="select__control">
+          <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-hear" tabindex="0">
+            <div class="select__placeholder">Select...</div>
+            <div class="select__single-value" hidden></div>
+          </div>
+          <div class="select__input-container">
+            <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+          </div>
+          <div class="select__indicators">▾</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label id="lbl-auth" for="work_auth">Are you legally authorized to work in the United States? <span class="req">*</span></label>
+      <div class="select__container" id="work_auth" data-rs="yesno">
+        <div class="select__control">
+          <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-auth" tabindex="0">
+            <div class="select__placeholder">Select...</div>
+            <div class="select__single-value" hidden></div>
+          </div>
+          <div class="select__input-container">
+            <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+          </div>
+          <div class="select__indicators">▾</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label id="lbl-sponsor" for="sponsorship">Will you now or in the future require sponsorship for employment visa status? <span class="req">*</span></label>
+      <div class="select__container" id="sponsorship" data-rs="yesno">
+        <div class="select__control">
+          <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-sponsor" tabindex="0">
+            <div class="select__placeholder">Select...</div>
+            <div class="select__single-value" hidden></div>
+          </div>
+          <div class="select__input-container">
+            <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+          </div>
+          <div class="select__indicators">▾</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label id="lbl-reloc" for="relocate">Are you willing to relocate to Bellingham, WA for this internship? <span class="req">*</span></label>
+      <div class="select__container" id="relocate" data-rs="yesno">
+        <div class="select__control">
+          <div class="select__value-container" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="lbl-reloc" tabindex="0">
+            <div class="select__placeholder">Select...</div>
+            <div class="select__single-value" hidden></div>
+          </div>
+          <div class="select__input-container">
+            <input class="select__input" type="text" autocomplete="off" aria-autocomplete="list" value="">
+          </div>
+          <div class="select__indicators">▾</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="q">
+      <label for="why_here">Why are you interested in joining Boreal Forge Robotics?</label>
+      <textarea id="why_here" name="why_here" rows="4"></textarea>
+    </div>
+
+    <div class="actions">
+      <button type="submit" id="submit_app">Submit application</button>
+    </div>
+  </form>
+</main>
+
+<script>
+window.__submitted = 0;
+
+// ---------- intl-tel country dial code dropdown ----------
+const DIAL_COUNTRIES = [
+  { name: 'United States', code: '+1' },
+  { name: 'Canada', code: '+1' },
+  { name: 'United Kingdom', code: '+44' },
+  { name: 'Germany', code: '+49' },
+  { name: 'Finland', code: '+358' },
+  { name: 'France', code: '+33' },
+  { name: 'India', code: '+91' },
+  { name: 'Japan', code: '+81' },
+];
+const itiBox = document.getElementById('iti-phone');
+const phoneCcBtn = document.getElementById('phone_country_btn');
+const phoneCcSearch = itiBox.querySelector('.iti__country-search');
+let itiPop = null;
+
+function closeIti() {
+  if (itiPop) { itiPop.remove(); itiPop = null; }
+  phoneCcBtn.setAttribute('aria-expanded', 'false');
+}
+
+function openIti(filterText = '') {
+  closeIti();
+  const q = filterText.trim().toLowerCase();
+  const items = DIAL_COUNTRIES.filter((c) => !q || `${c.name} ${c.code}`.toLowerCase().includes(q));
+  itiPop = document.createElement('div');
+  itiPop.className = 'iti__listbox';
+  itiPop.setAttribute('role', 'listbox');
+  for (const c of items) {
+    const opt = document.createElement('div');
+    opt.className = 'iti__option';
+    opt.setAttribute('role', 'option');
+    opt.textContent = `${c.name} (${c.code})`;
+    opt.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      phoneCcBtn.textContent = `${c.code} ▾`;
+      phoneCcBtn.dataset.country = c.name;
+      phoneCcBtn.dataset.dialCode = c.code;
+      phoneCcSearch.value = '';
+      closeIti();
+    });
+    itiPop.appendChild(opt);
+  }
+  itiBox.querySelector('.iti__country-container').appendChild(itiPop);
+  phoneCcBtn.setAttribute('aria-expanded', 'true');
+}
+
+phoneCcBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (itiPop) closeIti();
+  else openIti();
+});
+phoneCcBtn.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && !itiPop) { e.preventDefault(); openIti(); }
+  if (e.key === 'Escape' && itiPop) { e.preventDefault(); closeIti(); }
+});
+phoneCcSearch.addEventListener('input', () => openIti(phoneCcSearch.value));
+phoneCcSearch.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && itiPop) { e.preventDefault(); closeIti(); }
+});
+
+// ---------- Attach / Dropbox / Google Drive / Enter manually toggles ----------
+for (const w of document.querySelectorAll('.attach-widget')) {
+  const fileIn = w.querySelector('input[type="file"]');
+  w.querySelector('.btn-attach')?.addEventListener('click', () => fileIn?.click());
+  w.querySelector('.btn-manual')?.addEventListener('click', () => {
+    let manual = w.querySelector('.manual-entry');
+    if (!manual) {
+      manual = document.createElement('textarea');
+      manual.className = 'manual-entry';
+      manual.rows = 4;
+      manual.id = w.dataset.manualId || '';
+      manual.placeholder = w.dataset.manualPh || '';
+      w.appendChild(manual);
+    } else {
+      manual.hidden = !manual.hidden;
+    }
+  });
+}
+
+// ---------- react-select widgets ----------
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const RS_OPTIONS = {
+  country: [
+    'Afghanistan','Australia','Brazil','Canada','Denmark','Finland','France','Germany',
+    'India','Ireland','Israel','Italy','Japan','Mexico','Netherlands','New Zealand',
+    'Norway','Poland','Singapore','South Korea','Spain','Sweden','Switzerland',
+    'United Kingdom','United States'
+  ],
+  school: [
+    'Carnegie Mellon University',
+    'Massachusetts Institute of Technology',
+    'Oregon State University',
+    'Pacific Northwest Institute of Technology',
+    'Stanford University',
+    'University of California, Berkeley',
+    'University of Washington'
+  ],
+  degree: [
+    "Associate's Degree",
+    'Bachelor of Arts',
+    'Bachelor of Science',
+    "Bachelor's Degree",
+    "Master's Degree",
+    'Doctor of Philosophy (Ph.D.)'
+  ],
+  discipline: [
+    'Aerospace Engineering',
+    'Computer Science',
+    'Electrical Engineering',
+    'Manufacturing Engineering',
+    'Mechanical Engineering',
+    'Robotics'
+  ],
+  startMonth: MONTHS,
+  endMonth: MONTHS,
+  hearAbout: ['LinkedIn', 'Company Website', 'University Career Fair', 'Employee Referral', 'Job Board', 'Other'],
+  yesno: ['Yes', 'No'],
+};
+
+for (const container of document.querySelectorAll('.select__container')) {
+  const key = container.dataset.rs;
+  const options = RS_OPTIONS[key] || [];
+  const control = container.querySelector('.select__control');
+  const valueBox = container.querySelector('.select__value-container');
+  const placeholder = container.querySelector('.select__placeholder');
+  const singleValue = container.querySelector('.select__single-value');
+  const input = container.querySelector('.select__input');
+  let menu = null;
+
+  const closeMenu = () => {
+    if (menu) { menu.remove(); menu = null; }
+    valueBox.setAttribute('aria-expanded', 'false');
+    if (!singleValue.textContent) placeholder.hidden = false;
+  };
+
+  const selectOpt = (optText) => {
+    singleValue.textContent = optText;
+    singleValue.hidden = false;
+    placeholder.hidden = true;
+    input.value = '';
+    container.dataset.selected = optText;
+    closeMenu();
+  };
+
+  const openMenu = (filter = '') => {
+    closeMenu();
+    const q = filter.trim().toLowerCase();
+    const hits = options.filter((o) => !q || o.toLowerCase().includes(q));
+    menu = document.createElement('div');
+    menu.className = 'select__menu';
+    menu.setAttribute('role', 'listbox');
+    hits.forEach((optText, i) => {
+      const div = document.createElement('div');
+      div.className = 'select__option' + (i === 0 ? ' select__option--is-focused' : '');
+      div.setAttribute('role', 'option');
+      div.textContent = optText;
+      div.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selectOpt(optText);
+      });
+      menu.appendChild(div);
+    });
+    container.appendChild(menu);
+    valueBox.setAttribute('aria-expanded', 'true');
+  };
+
+  control.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (menu) closeMenu();
+    else { openMenu(input.value); input.focus(); }
+  });
+  valueBox.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !menu) { e.preventDefault(); openMenu(input.value); }
+    if (e.key === 'Escape' && menu) { e.preventDefault(); closeMenu(); }
+  });
+  input.addEventListener('input', () => {
+    placeholder.hidden = true;
+    singleValue.hidden = true;
+    openMenu(input.value);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !menu) { e.preventDefault(); openMenu(input.value); }
+    if (e.key === 'Escape' && menu) { e.preventDefault(); input.value = ''; closeMenu(); }
+    if (e.key === 'Enter' && menu) {
+      e.preventDefault();
+      const focused = menu.querySelector('.select__option--is-focused');
+      if (focused) selectOpt(focused.textContent);
+    }
+  });
+  container.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (!container.contains(document.activeElement)) {
+        input.value = '';
+        if (singleValue.textContent) singleValue.hidden = false;
+        closeMenu();
+      }
+    }, 0);
+  });
+}
+
+document.addEventListener('click', (e) => {
+  if (!itiBox.contains(e.target)) closeIti();
+});
+</script>
+</body>
+</html>

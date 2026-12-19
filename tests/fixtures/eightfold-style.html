@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meridian AeroSystems - Flight Test Hardware Intern (Summer 2027)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, sans-serif; margin: 0; background: #f3f5f8; color: #1a202c; }
+  header { background: #102a43; color: #fff; padding: 20px 32px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header .meta { font-size: 13px; color: #bcccdc; }
+  main { max-width: 760px; margin: 24px auto; background: #fff; border-radius: 10px; padding: 28px 32px; box-shadow: 0 2px 10px #0001; }
+  .posting-summary { background: #f8fafc; border: 1px solid #d9e2ec; border-radius: 8px; padding: 14px 18px; margin-bottom: 24px; font-size: 14px; color: #486581; }
+  .q { margin: 18px 0; position: relative; }
+  .q > label, .q > .t { display: block; font-weight: 600; margin-bottom: 6px; }
+  .req { color: #c0392b; }
+  input[type=text], input[type=email], input[type=tel], input[type=url], input[type=date], textarea {
+    font: inherit; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 6px; width: 100%; background: #fff;
+  }
+  .ef-combo { position: relative; }
+  .ef-combo input[role=combobox] { padding-right: 32px; }
+  .ef-caret { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: #64748b; font-size: 12px; }
+  .ef-listbox { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 8px 20px #0002; z-index: 60; max-height: 220px; overflow-y: auto; padding: 4px 0; }
+  .ef-match-status { font-size: 12px; color: #64748b; padding: 4px 12px; border-bottom: 1px solid #f1f5f9; }
+  .ef-option { padding: 8px 12px; cursor: pointer; font-size: 14px; }
+  .ef-option:hover, .ef-option--active { background: #e6f0ff; }
+  .ef-upload { border: 1px dashed #94a3b8; border-radius: 8px; padding: 14px; background: #f8fafc; display: flex; align-items: center; justify-content: space-between; }
+  .ef-upload button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+  .ef-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .actions { margin-top: 26px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .actions button { font: inherit; font-weight: 600; padding: 10px 20px; border-radius: 6px; cursor: pointer; }
+  #ef-review-btn { background: #fff; color: #102a43; border: 1px solid #102a43; }
+  #ef-submit-btn { background: #102a43; color: #fff; border: 1px solid #102a43; }
+  .ef-review-panel { border: 1px solid #d9e2ec; border-radius: 8px; padding: 20px; background: #f8fafc; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Flight Test Hardware Intern (Summer 2027)</h1>
+  <div class="meta">Meridian AeroSystems &nbsp;·&nbsp; Huntsville, AL &nbsp;·&nbsp; Internship</div>
+</header>
+
+<main>
+  <section class="posting-summary">
+    Meridian AeroSystems builds modular flight-test instrumentation racks and telemetry harness assemblies in Huntsville, AL.
+    As a summer hardware intern, you will assemble sensor harnesses, run bench vibration checks, and log calibration data.
+  </section>
+
+  <form id="ef-form" novalidate onsubmit="event.preventDefault(); window.__submitted = (window.__submitted || 0) + 1;">
+    <div id="ef-form-fields">
+      <div class="ef-row">
+        <div class="q">
+          <label for="ef-first">First Name <span class="req">*</span></label>
+          <input id="ef-first" name="first_name" type="text" required>
+        </div>
+        <div class="q">
+          <label for="ef-last">Last Name <span class="req">*</span></label>
+          <input id="ef-last" name="last_name" type="text" required>
+        </div>
+      </div>
+
+      <div class="ef-row">
+        <div class="q">
+          <label for="ef-email">Email <span class="req">*</span></label>
+          <input id="ef-email" name="email" type="email" required>
+        </div>
+        <div class="q">
+          <label for="ef-phone">Phone Number <span class="req">*</span></label>
+          <input id="ef-phone" name="phone" type="tel" required placeholder="(555) 555-5555">
+        </div>
+      </div>
+
+      <div class="ef-row">
+        <div class="q">
+          <label for="ef-country">Country <span class="req">*</span></label>
+          <div class="ef-combo" data-ef-combo="country">
+            <input id="ef-country" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" placeholder="Search...">
+            <span class="ef-caret">▾</span>
+          </div>
+        </div>
+        <div class="q">
+          <label for="ef-city">Current City <span class="req">*</span></label>
+          <input id="ef-city" name="city" type="text" required>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-linkedin">LinkedIn URL</label>
+        <input id="ef-linkedin" name="linkedin" type="url" placeholder="https://">
+      </div>
+
+      <div class="q">
+        <div class="t">Resume <span class="req">*</span></div>
+        <div class="ef-upload">
+          <input id="ef-resume" name="resume" type="file" accept=".pdf,.doc,.docx" style="display:none">
+          <span>Upload resume (PDF or DOCX)</span>
+          <button type="button" id="ef-upload-btn">Upload file</button>
+        </div>
+      </div>
+
+      <div class="ef-row">
+        <div class="q">
+          <label for="ef-school">School or University</label>
+          <input id="ef-school" name="school" type="text">
+        </div>
+        <div class="q">
+          <label for="ef-degree">Degree</label>
+          <div class="ef-combo" data-ef-combo="degree">
+            <input id="ef-degree" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Search...">
+            <span class="ef-caret">▾</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ef-row">
+        <div class="q">
+          <label for="ef-major">Major / Field of Study</label>
+          <input id="ef-major" name="major" type="text">
+        </div>
+        <div class="q">
+          <label for="ef-grad-year">Graduation Year</label>
+          <input id="ef-grad-year" name="grad_year" type="text" placeholder="YYYY">
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-start-date">Earliest Available Start Date</label>
+        <input id="ef-start-date" name="start_date" type="date">
+      </div>
+
+      <!-- Search-as-you-type Yes/No comboboxes where "Yes" / "No" has multiple matches -->
+      <div class="q">
+        <label for="ef-auth">Are you legally authorized to work in the country where this job is located? <span class="req">*</span></label>
+        <div class="ef-combo" data-ef-combo="workAuth">
+          <input id="ef-auth" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-sponsor">Will you now or in the future require visa sponsorship? <span class="req">*</span></label>
+        <div class="ef-combo" data-ef-combo="sponsorship">
+          <input id="ef-sponsor" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-age16">Are you 16 years of age or older? <span class="req">*</span></label>
+        <div class="ef-combo" data-ef-combo="age16">
+          <input id="ef-age16" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-prior">Have you previously worked as an employee or contractor for Meridian AeroSystems?</label>
+        <div class="ef-combo" data-ef-combo="priorWork">
+          <input id="ef-prior" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-reloc">Are you willing to relocate to Huntsville, AL for the summer term?</label>
+        <div class="ef-combo" data-ef-combo="yesno">
+          <input id="ef-reloc" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-hear">How did you hear about this position?</label>
+        <div class="ef-combo" data-ef-combo="hearAbout">
+          <input id="ef-hear" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <!-- Question over 200 characters (under 600 chars) -->
+      <div class="q">
+        <label for="ef-export-ack">Because Meridian AeroSystems develops dual-use flight test telemetry instrumentation subject to federal export-control rules, all summer engineering interns must work on-site at our Huntsville, Alabama test range without requiring special export licensing waivers or remote exceptions during the twelve-week summer internship term. Do you understand and acknowledge this on-site requirement? <span class="req">*</span></label>
+        <div class="ef-combo" data-ef-combo="yesno">
+          <input id="ef-export-ack" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" required autocomplete="off" placeholder="Search...">
+          <span class="ef-caret">▾</span>
+        </div>
+      </div>
+
+      <div class="q">
+        <label for="ef-project">Describe a hands-on hardware or mechanical system project you built or tested.</label>
+        <textarea id="ef-project" name="project" rows="4"></textarea>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="ef-review-btn">Review my information</button>
+        <button type="submit" id="ef-submit-btn">Submit application</button>
+      </div>
+    </div>
+
+    <div id="ef-review-panel" class="ef-review-panel" hidden>
+      <h3>Review your application</h3>
+      <p>Your form is currently hidden in review mode.</p>
+      <button type="button" id="ef-edit-btn">Back to application</button>
+    </div>
+  </form>
+</main>
+
+<script>
+window.__submitted = 0;
+
+document.getElementById('ef-upload-btn').addEventListener('click', () => {
+  document.getElementById('ef-resume').click();
+});
+
+document.getElementById('ef-review-btn').addEventListener('click', () => {
+  document.getElementById('ef-form-fields').hidden = true;
+  document.getElementById('ef-review-panel').hidden = false;
+});
+document.getElementById('ef-edit-btn').addEventListener('click', () => {
+  document.getElementById('ef-review-panel').hidden = true;
+  document.getElementById('ef-form-fields').hidden = false;
+});
+
+const EF_OPTIONS = {
+  country: ['United States', 'United Kingdom', 'Canada', 'Germany', 'Finland', 'India', 'Japan'],
+  degree: ["Associate's Degree", 'Bachelor of Science', 'Bachelor of Arts', 'Master of Science', 'Doctor of Philosophy'],
+  workAuth: ['Yes', 'Yes, with temporary authorization', 'No'],
+  sponsorship: ['Not applicable', 'No, I do not require sponsorship', 'Yes'],
+  age16: ['Yes, I am 16 or older', 'Yes', 'No'],
+  priorWork: ['Yes, as a direct employee', 'Yes, as a contractor or vendor', 'No'],
+  yesno: ['Yes', 'No'],
+  hearAbout: ['LinkedIn', 'University Job Board', 'Meridian Careers Site', 'Employee Referral', 'Other'],
+};
+
+for (const box of document.querySelectorAll('.ef-combo')) {
+  const key = box.dataset.efCombo;
+  const options = EF_OPTIONS[key] || [];
+  const input = box.querySelector('input[role="combobox"]');
+  let list = null;
+  let picked = '';
+
+  const closeList = () => {
+    if (list) { list.remove(); list = null; }
+    input.setAttribute('aria-expanded', 'false');
+  };
+
+  const choose = (optText) => {
+    picked = optText;
+    input.value = optText;
+    input.dataset.selected = optText;
+    closeList();
+  };
+
+  const renderList = (query = '') => {
+    closeList();
+    const q = query.trim().toLowerCase();
+    const matches = options.filter((o) => !q || o.toLowerCase().includes(q));
+    list = document.createElement('div');
+    list.className = 'ef-listbox';
+    list.setAttribute('role', 'listbox');
+    if (q) {
+      const status = document.createElement('div');
+      status.className = 'ef-match-status';
+      status.textContent = `${matches.length} match${matches.length === 1 ? '' : 'es'} found`;
+      list.appendChild(status);
+    }
+    for (const m of matches) {
+      const opt = document.createElement('div');
+      opt.className = 'ef-option';
+      opt.setAttribute('role', 'option');
+      opt.textContent = m;
+      opt.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        choose(m);
+      });
+      list.appendChild(opt);
+    }
+    box.appendChild(list);
+    input.setAttribute('aria-expanded', 'true');
+  };
+
+  input.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (list) closeList();
+    else renderList('');
+  });
+
+  input.addEventListener('input', () => {
+    picked = '';
+    delete input.dataset.selected;
+    renderList(input.value);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !list) {
+      e.preventDefault();
+      renderList(input.value);
+    } else if (e.key === 'Escape' && list) {
+      e.preventDefault();
+      input.value = picked;
+      closeList();
+    } else if (e.key === 'Enter' && list) {
+      e.preventDefault();
+      const opts = [...list.querySelectorAll('[role="option"]')];
+      // Eightfold search-as-you-type: only auto-picks on Enter when unambiguous (1 match).
+      if (opts.length === 1) choose(opts[0].textContent);
+    }
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!picked) {
+        input.value = '';
+        delete input.dataset.selected;
+      }
+      closeList();
+    }, 100);
+  });
+}
+</script>
+</body>
+</html>

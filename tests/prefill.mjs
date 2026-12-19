@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+// Track B uses port 47399 so it never collides with Track A (47398) or the live link (47321).
+const LINK_PORT = Number(process.env.SMARTFILL_TEST_LINK_PORT || 47399);
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const EXT_DIR = resolve(ROOT, 'smartfill');
+const FIX_DIR = resolve(ROOT, 'tests/fixtures');
+
+// 100% synthetic test profile (RFC 2606 .test domain, 555-01xx number, invented institutions).
+const SYNTHETIC_CONFIG = {
+  vars: {},
+  rules: [],
+  profile: {
+    firstName: 'Jordan',
+    lastName: 'Vance',
+    fullName: 'Jordan Vance',
+    email: 'jordan.vance@cascadia-applicant.test',
+    phone: '503-555-0194',
+    phoneCountryCode: '+1',
+    country: 'United States',
+    city: 'Portland, OR',
+    linkedin: 'https://linkedin.example.test/in/jordan-vance',
+    website: 'https://jordan-vance.example.test',
+    currentCompany: 'Cascade Instrumentation Lab',
+    currentTitle: 'Undergraduate Research Assistant',
+    yearsExperience: '2',
+    salary: '$32/hr',
+    startDate: '2027-05-24',
+    endDate: '2027-08-20',
+    workAuth: 'Yes',
+    sponsorship: 'No',
+    relocate: 'Yes',
+    hearAbout: 'LinkedIn',
+    coverLetter: 'I enjoy designing mechanical test fixtures and validating hardware prototypes.',
+    school: 'Pacific Northwest Institute of Technology',
+    degree: 'Bachelor of Science',
+    major: 'Mechanical Engineering',
+    gradYear: '2027',
+    eduStartDate: '2023-09-01',
+    eduEndDate: '2027-06-15',
+  },
+  answers: [
+    { question: 'Are you 16 or older?', answer: 'Yes' },
+  ],
+  ai: {
+    enabled: false,
+    provider: 'gemini',
+    apiKey: '',
+    model: 'gemini-3.8-flash',
+  },
+};
+
+function startFixtureServer() {
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url || '/', 'http://127.0.0.1');
+    const name = u.pathname.replace(/^\//, '');
+    if (!name || name.includes('..')) {
+      res.writeHead(404).end();
+      return;
+    }
+    try {
+      const html = readFileSync(resolve(FIX_DIR, name), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  return new Promise((done) => {
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      done({
+        origin: `http://127.0.0.1:${port}`,
+        close: () => new Promise((r) => srv.close(r)),
+      });
+    });
+  });
+}
+
+async function run() {
+  const { origin, close } = await startFixtureServer();
+  const errors = [];
+  const ctx = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXT_DIR}`,
+      `--load-extension=${EXT_DIR}`,
+    ],
+  });
+
+  try {
+    let [sw] = ctx.serviceWorkers();
+    if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10000 });
+    const extId = new URL(sw.url()).host;
+    assert.ok(extId, 'Extension service worker did not start');
+    await sw.evaluate((p) => chrome.storage.local.set({ linkPort: p }), LINK_PORT);
+
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`page:${e.message}`));
+
+    const panel = await ctx.newPage();
+    panel.on('pageerror', (e) => errors.push(`panel:${e.message}`));
+
+    await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+
+    const openAdvanced = async () => {
+      if (await panel.locator('#view-info').isHidden()) await panel.locator('#info-btn').click();
+      await panel.locator('#advanced').evaluate((d) => (d.open = true));
+    };
+    const backToMain = async () => {
+      if (await panel.locator('#view-main').isHidden()) await panel.locator('#done-btn').click();
+    };
+    const setPanelConfig = async (cfg) => {
+      await openAdvanced();
+      await panel.locator('#cfg').fill(JSON.stringify(cfg, null, 2));
+      await panel.locator('#save').click();
+      await backToMain();
+    };
+
+    await setPanelConfig(SYNTHETIC_CONFIG);
+
+    const fixtures = ['greenhouse-style.html', 'eightfold-style.html'];
+    const summary = [];
+
+    for (const fixture of fixtures) {
+      await page.goto(`${origin}/${fixture}`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length > 0, null, { timeout: 10000 });
+      // Wait briefly for panel state to settle after scan.
+      await panel.waitForTimeout(100);
+
+      const questions = await panel.locator('.field-card').count();
+      const goHidden = await panel.locator('#go').isHidden();
+      const goText = goHidden ? '' : (await panel.locator('#go').textContent()) || '';
+      const readyMatch = /^Fill (\d+) answer/.exec(goText.trim());
+      const filledByRules = readyMatch ? Number(readyMatch[1]) : 0;
+
+      let verified = 0;
+      let failed = 0;
+      let outText = '';
+      if (filledByRules > 0) {
+        await panel.locator('#go').click();
+        await panel.waitForFunction(
+          () => /VERIFIED \(\d+\)/.test(document.querySelector('#out')?.textContent || ''),
+          null,
+          { timeout: 15000 }
+        );
+        outText = (await panel.locator('#out').textContent()) || '';
+        verified = Number(/VERIFIED \((\d+)\)/.exec(outText)?.[1] ?? 0);
+        failed = Number(/FAILED \((\d+)\)/.exec(outText)?.[1] ?? 0);
+      }
+
+      const submitted = await page.evaluate(() => window.__submitted || 0);
+      assert.equal(submitted, 0, `${fixture}: Submit button must never be pressed`);
+
+      const cards = await panel.locator('.field-card').allInnerTexts();
+      summary.push({ fixture, questions, filledByRules, verified, failed, outText, cards });
+      console.log(
+        `[PREFILL] ${fixture}: questions=${questions}, filled_by_rules=${filledByRules}, verified=${verified}, failed=${failed}`
+      );
+    }
+
+    assert.equal(errors.length, 0, `Uncaught errors: ${errors.join('; ')}`);
+
+    if (process.env.PREFILL_VERBOSE === '1') {
+      for (const s of summary) {
+        console.log(`\n--- ${s.fixture} (${s.outText.trim()}) ---`);
+        for (const c of s.cards) console.log('  *', c.replace(/\s+/g, ' ').trim());
+      }
+    }
+  } finally {
+    await ctx.close();
+    await close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
