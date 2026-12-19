@@ -383,11 +383,17 @@ const DRIVERS: Driver[] = [
     read: (f) => {
       const members = f.groupEls ?? [f.el];
       if (members.length > 1 || (f.el as HTMLInputElement).type === 'radio' || f.el.getAttribute('role') === 'radiogroup') {
-        const hit = members.find(
+        const isCheckboxGroup =
+          members.length > 1 &&
+          members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
+        const hits = members.filter(
           (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
         );
-        if (!hit) return '';
-        return norm(hit.closest('label')?.textContent || (hit as HTMLInputElement).value || hit.textContent);
+        if (!hits.length) return '';
+        const labels = hits
+          .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+          .filter(Boolean);
+        return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
       }
       const checked = (f.el as HTMLInputElement).checked || f.el.getAttribute('aria-checked') === 'true';
       return checked ? 'true' : 'false';
@@ -404,16 +410,48 @@ const DRIVERS: Driver[] = [
         if (cur !== yes) safeClick(f.el as HTMLElement);
         return;
       }
+      const isCheckboxGroup =
+        members.length > 1 &&
+        members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
       // Prefer an exact option, then a whole-word match, so "No" never picks "Not applicable".
       const texts = members.map((m) => choiceTexts(m));
-      const idx =
-        texts.findIndex((ts) => ts.includes(want)) >= 0
-          ? texts.findIndex((ts) => ts.includes(want))
-          : texts.findIndex((ts) => ts.some((t) => containsWord(t, want)));
-      const target = idx >= 0 ? members[idx] : null;
-      if (!target) throw new NoMatchError(`No option matches "${val}"`);
-      const already = (target as HTMLInputElement).checked || target.getAttribute('aria-checked') === 'true';
-      if (!already) safeClick(target as HTMLElement);
+      const findMember = (q: string) => {
+        const exact = texts.findIndex((ts) => ts.includes(q));
+        if (exact >= 0) return members[exact]!;
+        const word = texts.findIndex((ts) => ts.some((t) => containsWord(t, q)));
+        return word >= 0 ? members[word]! : null;
+      };
+      const singleHit = findMember(want);
+      if (singleHit) {
+        if (isCheckboxGroup) {
+          for (const m of members) {
+            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            if (cur !== (m === singleHit)) safeClick(m as HTMLElement);
+          }
+          return norm(singleHit.closest('label')?.textContent || singleHit.getAttribute('aria-label') || (singleHit as HTMLInputElement).value || singleHit.textContent);
+        }
+        const already = (singleHit as HTMLInputElement).checked || singleHit.getAttribute('aria-checked') === 'true';
+        if (!already) safeClick(singleHit as HTMLElement);
+        return;
+      }
+      if (isCheckboxGroup) {
+        const rawParts = /[;\n]/.test(val)
+          ? val.split(/\s*[;\n]\s*/)
+          : val.split(/\s*,\s*/);
+        const parts = rawParts.map((p) => norm(p).toLowerCase()).filter(Boolean);
+        const hits = parts.length > 1 ? parts.map((p) => findMember(p)) : [];
+        if (hits.length > 1 && hits.every(Boolean)) {
+          const pickedSet = new Set(hits as Element[]);
+          for (const m of members) {
+            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            if (cur !== pickedSet.has(m)) safeClick(m as HTMLElement);
+          }
+          return [...pickedSet]
+            .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+            .join(', ');
+        }
+      }
+      throw new NoMatchError(`No option matches "${val}"`);
     },
   },
   {

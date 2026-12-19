@@ -38,6 +38,7 @@ function countControls(el: Element, sel: string): number {
 }
 
 function rescueHiddenProxyWrapper(el: Element): Element | null {
+  if (el.closest('.select__container, .select__control, [class*="react-select"]')) return null;
   let cur: Element | null = el.parentElement;
   for (let i = 0; i < 4 && cur && !cur.matches('form, body, html, section, article, main'); i++) {
     const controls = countControls(cur, PROXY_CONTROL_SEL);
@@ -53,11 +54,130 @@ function rescueHiddenProxyWrapper(el: Element): Element | null {
   return null;
 }
 
+function rescueHiddenFileWrapper(el: HTMLInputElement): Element | null {
+  let cur: Element | null = el.parentElement;
+  for (let i = 0; i < 5 && cur && !cur.matches('form, body, html, section, article, main'); i++) {
+    const nonFile = cur.querySelectorAll(
+      'input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"], [role="radiogroup"]'
+    ).length;
+    const files = cur.querySelectorAll('input[type="file"]').length;
+    if (nonFile > 0 || files > 1) break;
+    if (isBoxVisible(cur)) {
+      const r = cur.getBoundingClientRect();
+      if (r.width >= 20 && r.width <= 960 && r.height >= 14 && r.height <= 360) {
+        return cur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+function reactSelectBox(el: Element): Element | null {
+  return (
+    el.closest('.select__container, .select__control, [class*="react-select"]') ??
+    (el.matches('.select__input, [id^="react-select-"][id$="-input"]') ? el.parentElement?.parentElement ?? null : null)
+  );
+}
+
+function findIntlTelGroup(
+  el: Element
+): { box: Element; telEl: HTMLInputElement; countryEl?: Element; extras: Element[] } | null {
+  const explicit = el.closest('.iti, .intl-tel-input, [class*="intl-tel"], .phone, .phone-input, .phone-field');
+  if (explicit) {
+    const tels = [...explicit.querySelectorAll('input[type="tel"], input[autocomplete="tel"]')].filter(
+      (x) => isBoxVisible(x) && !(x as HTMLInputElement).disabled && !(x as HTMLInputElement).readOnly
+    ) as HTMLInputElement[];
+    if (tels.length !== 1) return null;
+    const telEl = tels[0]!;
+    const extras = [
+      ...explicit.querySelectorAll('input:not([type="hidden"]), select, [role="combobox"], [aria-haspopup="listbox"]'),
+    ];
+    const countryEl = extras.find(
+      (c) => c !== telEl && c.matches('[role="combobox"], [aria-haspopup="listbox"], select')
+    );
+    return { box: explicit, telEl, countryEl, extras };
+  }
+  const row = el.closest('.q, .field');
+  if (!row || row.matches('form, section, article, main, body')) return null;
+  const tels = [...row.querySelectorAll('input[type="tel"], input[autocomplete="tel"]')].filter(
+    (x) => isBoxVisible(x) && !(x as HTMLInputElement).disabled && !(x as HTMLInputElement).readOnly
+  ) as HTMLInputElement[];
+  if (tels.length !== 1) return null;
+  const telEl = tels[0]!;
+  const extras = [
+    ...row.querySelectorAll('input:not([type="hidden"]), select, [role="combobox"], [aria-haspopup="listbox"]'),
+  ];
+  if (extras.length < 2 || extras.length > 4) return null;
+  const isDialOrSearch = (c: Element) =>
+    c === telEl ||
+    /country\s*code|dial|calling|phone\s*country|selected\s*country|\+\d+/i.test(
+      `${c.getAttribute('aria-label') ?? ''} ${typeof c.className === 'string' ? c.className : ''} ${norm(c.textContent)}`
+    ) ||
+    (c instanceof HTMLInputElement && !c.id && !c.name);
+  if (!extras.every(isDialOrSearch)) return null;
+  const countryEl = extras.find(
+    (c) => c !== telEl && c.matches('[role="combobox"], [aria-haspopup="listbox"], select')
+  );
+  return { box: row, telEl, countryEl, extras };
+}
+
+const NON_CHECKBOX_CONTROL_SEL =
+  'input:not([type="checkbox"]):not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"], [role="radiogroup"]';
+
+function findCheckboxGroup(el: Element): { container: Element; members: Element[] } | null {
+  const isCheckedBox = (c: Element) =>
+    isBoxVisible(c) &&
+    !(c as HTMLInputElement).disabled &&
+    c.getAttribute('aria-disabled') !== 'true';
+  const groupBox = el.closest('[role="group"], fieldset');
+  if (groupBox && isBoxVisible(groupBox) && groupBox.querySelectorAll(NON_CHECKBOX_CONTROL_SEL).length === 0) {
+    const members = [...groupBox.querySelectorAll('input[type="checkbox"], [role="checkbox"]')].filter(isCheckedBox);
+    if (members.length >= 2) return { container: groupBox, members };
+  }
+  const rootNode = el.getRootNode() as Document | ShadowRoot;
+  if (el instanceof HTMLInputElement && el.type === 'checkbox' && el.name && 'querySelectorAll' in rootNode) {
+    const groupScope: Node = el.form ?? rootNode;
+    const sameName = [...rootNode.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)].filter(
+      (c) => ((c as HTMLInputElement).form ?? rootNode) === groupScope && isCheckedBox(c)
+    );
+    if (sameName.length >= 2) {
+      const container =
+        el.closest('fieldset, [role="group"], .q, .field') ?? el.parentElement ?? el;
+      return { container, members: sameName };
+    }
+  }
+  const qBox = el.closest('.q, .field, [data-question], [data-part]');
+  if (qBox && isBoxVisible(qBox) && qBox.querySelectorAll(NON_CHECKBOX_CONTROL_SEL).length === 0) {
+    const members = [...qBox.querySelectorAll('input[type="checkbox"], [role="checkbox"]')].filter(isCheckedBox);
+    if (members.length >= 2) return { container: qBox, members };
+  }
+  return null;
+}
+
+function singleQuestionHeading(anchor: Element, ownEls: Element[]): string {
+  const own = new Set(ownEls);
+  let cur: Element | null = anchor.parentElement;
+  for (let i = 0; i < 2 && cur && !cur.matches('form, section, article, main, body, [data-question], [data-part], [role="dialog"]'); i++) {
+    const others = [...cur.querySelectorAll(QUESTION_CONTROL_SEL)].some(
+      (c) => !own.has(c) && !ownEls.some((o) => o.contains(c))
+    );
+    if (others) break;
+    const heading = [...cur.querySelectorAll('.t, label, legend, h1, h2, h3, h4, h5, h6, [class*="label"], [class*="title"]')].find(
+      (h) => !anchor.contains(h) && !h.contains(anchor) && norm(h.textContent)
+    );
+    if (heading) return norm(heading.textContent);
+    cur = cur.parentElement;
+  }
+  return '';
+}
+
 export interface SensedField {
   ir: FieldIR;
   el: Element;       // primary driver target (wrapper for math/radiogroup)
   anchor: Element;   // visible box for geometry & highlight
   groupEls?: Element[];
+  phoneCountryEl?: Element;
 }
 
 export interface SenseResult {
@@ -165,7 +285,8 @@ function explicitLabel(el: Element): string {
   return [...human, ...machine].join(' | ');
 }
 
-const SKIP_TEXT_SEL = 'script, style, option, button, [role="button"], select, textarea, input';
+const SKIP_TEXT_SEL =
+  'script, style, option, button, [role="button"], select, textarea, input, [role="listbox"], .select__menu, .select__placeholder, .select__indicators';
 
 /**
  * Visible-ish text of `el`, skipping controls/buttons, the `exclude` subtree, and labels
@@ -237,7 +358,7 @@ function spatialAffixes(anchor: Element, fieldRect: DOMRect): { prefix: string; 
     if (!p || anchor.contains(p)) continue;
     const lbl = p.closest('label');
     if (lbl && lbl !== ownLabel && !lbl.contains(anchor)) continue;
-    if (p.closest('button, [role="button"], select, script, style, [aria-hidden="true"]')) continue;
+    if (p.closest('button, [role="button"], select, script, style, [aria-hidden="true"], [role="listbox"], .select__menu, .select__placeholder, .select__indicators')) continue;
     const t = norm(node.textContent);
     if (!t) continue;
     range.selectNodeContents(node);
@@ -284,7 +405,7 @@ function promptContext(anchor: Element, groupEls?: Element[], hasOwnLabel = fals
     if ((best || hasOwnLabel || !isCard) && countControls(cur, QUESTION_CONTROL_SEL) > own.size) {
       // Cheap count says there may be other questions here; confirm precisely.
       const others = [...cur.querySelectorAll(QUESTION_CONTROL_SEL)].some((c) => !ownInside(c));
-      if (others && (best || hasOwnLabel)) break;
+      if (others && (!isCard || best || hasOwnLabel)) break;
     }
     // Ancestors only ever hold more text, so once a level passes 500 chars no higher
     // non-card level can become `best`; only a card ancestor still matters.
@@ -344,11 +465,17 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
   if (kind === 'choice') {
     const members = groupEls ?? [el];
     if (members.length > 1 || el.getAttribute('role') === 'radiogroup' || (el as HTMLInputElement).type === 'radio') {
-      const checked = members.find(
+      const isCheckboxGroup =
+        members.length > 1 &&
+        members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
+      const checked = members.filter(
         (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
       );
-      if (!checked) return '';
-      return norm(checked.closest('label')?.textContent || (checked as HTMLInputElement).value || checked.textContent);
+      if (!checked.length) return '';
+      const labels = checked
+        .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+        .filter(Boolean);
+      return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
     }
     const isChecked = (el as HTMLInputElement).checked || el.getAttribute('aria-checked') === 'true';
     return isChecked ? 'true' : '';
@@ -362,6 +489,9 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
   if (kind === 'combo') {
     const inner = (el.matches('input') ? el : el.querySelector('input')) as HTMLInputElement | null;
     if (inner) return norm(inner.value) || comboDisplayValue(el);
+    const rsShown = el.closest('.select__control') ? comboDisplayValue(el) : '';
+    if (rsShown) return rsShown;
+    if (el.closest('.select__control') && el.querySelector('.select__placeholder')) return '';
     const txt = norm(el.textContent);
     const ph = norm(el.getAttribute('placeholder') || el.getAttribute('data-placeholder'));
     if (!txt || txt === ph || /^(choose|select|pick|--+|none)\b/i.test(txt)) return '';
@@ -476,6 +606,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     kind: FieldKind;
     rect: DOMRect;
     groupEls?: Element[];
+    phoneCountryEl?: Element;
     options?: string[];
   }[] = [];
 
@@ -487,6 +618,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       if (['hidden', 'submit', 'button', 'reset', 'image'].includes(el.type)) continue;
       // Steppers often use a read-only box driven by +/- buttons; those are still answerable.
       if (el.disabled || (el.readOnly && el.getAttribute('role') !== 'spinbutton')) continue;
+      if (el.getAttribute('aria-hidden') === 'true' && !el.closest(MATH_WRAPPER_SEL)) continue;
     }
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
       if (el.disabled || (el as HTMLTextAreaElement).readOnly) continue;
@@ -502,11 +634,49 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       continue;
     }
 
+    // Merge intl-tel country picker / nameless search input + tel input into one Phone question.
+    const telGroup = findIntlTelGroup(el);
+    if (telGroup) {
+      telGroup.extras.forEach((x) => claimed.add(x));
+      if (telGroup.countryEl) {
+        const rs = reactSelectBox(telGroup.countryEl);
+        rs?.querySelectorAll('input').forEach((d) => claimed.add(d));
+      }
+      pending.push({
+        el: telGroup.telEl,
+        anchor: telGroup.box,
+        kind: 'input',
+        rect: telGroup.box.getBoundingClientRect(),
+        phoneCountryEl: telGroup.countryEl,
+      });
+      continue;
+    }
+
+    // Skip internal search/dummy inputs inside react-select containers when a dropdown trigger owns it.
+    if (el instanceof HTMLInputElement && kind !== 'combo') {
+      const rsBox = reactSelectBox(el);
+      if (rsBox) {
+        const owner = [...rsBox.querySelectorAll('[role="combobox"], [aria-haspopup="listbox"], select')].find(
+          (c) => c !== el && !c.contains(el)
+        );
+        if (owner || el.matches('.select__input, [id^="react-select-"][id$="-input"]')) {
+          if (owner) continue;
+        }
+      }
+    }
+
     if (kind === 'editable' || kind === 'combo') {
       if (!isBoxVisible(el)) continue;
-      if (kind === 'combo') el.querySelectorAll('input').forEach((d) => claimed.add(d));
-      else el.querySelectorAll('[contenteditable], input, textarea').forEach((d) => claimed.add(d));
-      pending.push({ el, anchor: el, kind, rect: el.getBoundingClientRect() });
+      if (kind === 'combo') {
+        el.querySelectorAll('input').forEach((d) => claimed.add(d));
+        const rsBox = reactSelectBox(el);
+        rsBox?.querySelectorAll('input').forEach((d) => claimed.add(d));
+      } else {
+        el.querySelectorAll('[contenteditable], input, textarea').forEach((d) => claimed.add(d));
+      }
+      const rsAnchor = kind === 'combo' ? el.closest('.select__control') : null;
+      const anchor = rsAnchor && isBoxVisible(rsAnchor) ? rsAnchor : el;
+      pending.push({ el, anchor, kind, rect: anchor.getBoundingClientRect() });
       continue;
     }
 
@@ -542,7 +712,36 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       continue;
     }
 
+    if ((el instanceof HTMLInputElement && el.type === 'checkbox') || el.matches('[role="checkbox"]')) {
+      if (!isBoxVisible(el)) continue;
+      const cbGroup = findCheckboxGroup(el);
+      if (cbGroup) {
+        cbGroup.members.forEach((m) => claimed.add(m));
+        const options = cbGroup.members.map((m) =>
+          norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent)
+        );
+        pending.push({
+          el: cbGroup.members[0]!,
+          anchor: cbGroup.container,
+          kind: 'choice',
+          rect: cbGroup.container.getBoundingClientRect(),
+          groupEls: cbGroup.members,
+          options,
+        });
+        continue;
+      }
+    }
+
     if (!isBoxVisible(el)) {
+      if (el instanceof HTMLInputElement && el.type === 'file') {
+        const wrap = rescueHiddenFileWrapper(el);
+        if (wrap && !claimed.has(wrap)) {
+          claimed.add(wrap);
+          claimed.add(el);
+          pending.push({ el, anchor: wrap, kind: 'file', rect: wrap.getBoundingClientRect() });
+        }
+        continue;
+      }
       // Rescue visually hidden proxy <input>/<textarea> inside a visible custom/math wrapper (e.g. Pearson equation box)
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
         const wrap = rescueHiddenProxyWrapper(el);
@@ -576,14 +775,18 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
   // Pass 2: build semantic FieldIR descriptors
   const fields: SensedField[] = pending.map((item, idx) => {
-    const { el, anchor, kind, rect, groupEls, options } = item;
+    const { el, anchor, kind, rect, groupEls, phoneCountryEl, options } = item;
     const { prefix, suffix } = spatialAffixes(anchor, rect);
-    // Radio groups: the question is the legend/group label, not the first option's label.
-    const isGroup = Boolean(groupEls && groupEls.length > 1 && el instanceof HTMLInputElement);
+    // Radio/checkbox groups: the question is the legend/group label, not the first option's label.
+    const isGroup = Boolean(groupEls && groupEls.length > 1);
     let parts = labelParts(el, isGroup);
     if (!parts.human.length && anchor !== el) parts = labelParts(anchor, isGroup);
     const prompt = promptContext(anchor, groupEls, parts.human.length > 0);
     let human = parts.human;
+    if (!human.length) {
+      const heading = singleQuestionHeading(anchor, [el, anchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);
+      if (heading) human = [heading];
+    }
     if (!human.length) {
       // No real label (floating labels, bare inputs): use the words drawn next to it,
       // then the question text around it, before falling back to name/id.
@@ -597,7 +800,10 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       typeAttr === 'password' ||
       PROTECTED_RE.test(cleanText(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt}`));
     const required =
-      (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true';
+      (el as HTMLInputElement).required ||
+      el.getAttribute('aria-required') === 'true' ||
+      anchor.getAttribute('aria-required') === 'true' ||
+      Boolean(groupEls?.some((g) => (g as HTMLInputElement).required || g.getAttribute('aria-required') === 'true'));
 
     // Page text is untrusted: bound what any one field can carry.
     const irBase = {
@@ -613,7 +819,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       protected: isProt,
     };
     const ir: FieldIR = { ...irBase, signature: signatureOf(irBase) };
-    return { ir, el, anchor, groupEls };
+    return { ir, el, anchor, groupEls, phoneCountryEl };
   });
 
   // Pass 3: collect visible CTA states (never clicked, observed for verification)

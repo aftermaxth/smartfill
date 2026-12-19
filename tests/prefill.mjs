@@ -128,6 +128,8 @@ async function run() {
     const fixtures = ['greenhouse-style.html', 'eightfold-style.html'];
     const summary = [];
 
+    const snapshots = {};
+
     for (const fixture of fixtures) {
       await page.goto(`${origin}/${fixture}`, { waitUntil: 'domcontentloaded' });
       await page.bringToFront();
@@ -135,6 +137,15 @@ async function run() {
       await panel.waitForFunction(() => document.querySelectorAll('.field-card').length > 0, null, { timeout: 10000 });
       // Wait briefly for panel state to settle after scan.
       await panel.waitForTimeout(100);
+
+      const rawScan = await sw.evaluate(async (targetUrl) => {
+        const tabs = await chrome.tabs.query({});
+        const tab = tabs.find((t) => t.url === targetUrl);
+        if (!tab?.id) return null;
+        return chrome.tabs.sendMessage(tab.id, { type: 'smartfill-scan' });
+      }, `${origin}/${fixture}`);
+      assert.ok(rawScan && Array.isArray(rawScan.fields), `${fixture}: failed to read raw ScanSnapshot`);
+      snapshots[fixture] = rawScan;
 
       const questions = await panel.locator('.field-card').count();
       const goHidden = await panel.locator('#go').isHidden();
@@ -168,6 +179,23 @@ async function run() {
     }
 
     assert.equal(errors.length, 0, `Uncaught errors: ${errors.join('; ')}`);
+
+    // B1 proof assertions: visible questions only (no ghost react-select rows, merged phone, file widgets, checkbox group)
+    const ghFields = snapshots['greenhouse-style.html'].fields;
+    assert.equal(ghFields.length, 23, `Expected 23 Greenhouse questions after B1, got ${ghFields.length}`);
+    assert.ok(!ghFields.some((f) => /^Select\.\.\.|^input_\d+$/i.test(f.label)), 'No react-select ghost rows');
+    assert.equal(ghFields.filter((f) => /phone/i.test(f.label)).length, 1, 'Intl-tel merged into 1 Phone question');
+    assert.ok(ghFields.some((f) => /country/i.test(f.label) && !/phone/i.test(f.label)), 'Separate Country field kept');
+    assert.equal(ghFields.find((f) => /resume/i.test(f.label))?.kind, 'file', 'Resume widget is kind=file');
+    assert.equal(ghFields.find((f) => /cover letter/i.test(f.label))?.kind, 'file', 'Cover Letter widget is kind=file');
+    const availField = ghFields.find((f) => /available for/i.test(f.label));
+    assert.equal(availField?.kind, 'choice', 'Checkbox group is 1 choice question');
+    assert.deepEqual(availField?.options, ['5/24 - 8/20', '6/14 - 9/10', '7/05 - 9/24']);
+
+    const efFields = snapshots['eightfold-style.html'].fields;
+    const efResume = efFields.find((f) => /resume/i.test(f.label));
+    assert.equal(efResume?.kind, 'file', 'Eightfold Resume widget is kind=file');
+    assert.ok(!efResume?.label.includes('▾'), 'Resume label has no caret noise from other fields');
 
     if (process.env.PREFILL_VERBOSE === '1') {
       for (const s of summary) {
