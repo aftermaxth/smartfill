@@ -77,6 +77,30 @@ export function startChatLink(
       };
     });
   const auth = () => ({ ...H, Authorization: `Bearer ${token}` });
+
+  /**
+   * One request to the link. Its timer is cleared and its body always read, so nothing is left
+   * for garbage collection to free. The panel's JS heap stays small, so collection rarely runs:
+   * unread responses and pending timeout signals piled up there, and after about 16,000 chat AI
+   * calls the panel's process ran out of room and froze.
+   */
+  async function send(path: string, init: { headers: Record<string, string>; body?: string }, ms: number) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), ms);
+    try {
+      const r = await fetch(`${base}/${path}`, { method: 'POST', cache: 'no-store', ...init, signal: ac.signal });
+      const text = await r.text();
+      let body: unknown = null;
+      try {
+        body = text ? JSON.parse(text) : null;
+      } catch {
+        /* not JSON: callers check the status */
+      }
+      return { status: r.status, ok: r.ok, body };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const saveToken = async (t: string | null) => {
     token = t;
     if (t) await chrome.storage.session.set({ [TOKEN_KEY]: t });
@@ -87,16 +111,17 @@ export function startChatLink(
   async function handshake(): Promise<LinkStatus> {
     const c = toHex(crypto.getRandomValues(new Uint8Array(32)));
     if (!token) token = ((await chrome.storage.session.get(TOKEN_KEY))[TOKEN_KEY] as string | undefined) ?? null;
-    const r = await fetch(`${base}/hello`, {
-      method: 'POST',
-      headers: { ...H, 'Content-Type': 'application/json' },
-      // has: whether this panel still holds a token (Chrome erases it on restart; the link then pairs again).
-      body: JSON.stringify({ c, has: Boolean(token) }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3000),
-    });
+    const r = await send(
+      'hello',
+      {
+        headers: { ...H, 'Content-Type': 'application/json' },
+        // has: whether this panel still holds a token (Chrome erases it on restart; the link then pairs again).
+        body: JSON.stringify({ c, has: Boolean(token) }),
+      },
+      3000
+    );
     if (!r.ok) throw new Error(`hello ${r.status}`);
-    const hello = (await r.json()) as { name?: string; paired?: boolean; proof?: unknown };
+    const hello = (r.body ?? {}) as { name?: string; paired?: boolean; proof?: unknown };
     if (hello.name !== 'smartfill-link') throw new Error('not a SmartFill link');
     if (token && hello.paired && typeof hello.proof === 'string') {
       if (sameText(hello.proof, await hmacHex(token, PROOF_LABEL + c))) return 'linked';
@@ -115,11 +140,9 @@ export function startChatLink(
       reply = { id: job.id, error: e instanceof Error ? e.message : String(e) };
     }
     if (!token) return;
-    await fetch(`${base}/reply`, {
-      method: 'POST',
-      headers: { ...auth(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(reply),
-    }).catch(() => {});
+    await send('reply', { headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(reply) }, 15000).catch(
+      () => {}
+    );
   }
 
   const loop = async () => {
@@ -135,14 +158,14 @@ export function startChatLink(
             continue;
           }
         }
-        const r = await fetch(`${base}/next`, { method: 'POST', headers: auth(), cache: 'no-store', signal: AbortSignal.timeout(30000) });
+        const r = await send('next', { headers: auth() }, 30000);
         if (r.status === 401 || r.status === 403) {
           await saveToken(null);
           set('needs-pairing');
           continue;
         }
         if (r.status !== 200) continue;
-        const job = (await r.json()) as Job | null;
+        const job = r.body as Job | null;
         if (job && typeof job.id === 'string' && typeof job.tool === 'string') void runJob(job);
       } catch {
         set('off');
@@ -158,13 +181,8 @@ export function startChatLink(
       const digits = code.replace(/\D/g, '');
       if (digits.length !== 8) return 'The code has 8 digits, like 1234-5678.';
       try {
-        const r = await fetch(`${base}/pair`, {
-          method: 'POST',
-          headers: { ...H, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: digits }),
-          signal: AbortSignal.timeout(5000),
-        });
-        const body = (await r.json().catch(() => ({}))) as { token?: unknown; error?: unknown };
+        const r = await send('pair', { headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: digits }) }, 5000);
+        const body = (r.body ?? {}) as { token?: unknown; error?: unknown };
         if (!r.ok || typeof body.token !== 'string' || !/^[0-9a-f]{64}$/.test(body.token)) {
           return typeof body.error === 'string' ? body.error : `Linking failed (${r.status}).`;
         }
@@ -179,7 +197,7 @@ export function startChatLink(
     },
     async unlink() {
       if (token) {
-        await fetch(`${base}/unpair`, { method: 'POST', headers: auth(), signal: AbortSignal.timeout(3000) }).catch(() => {});
+        await send('unpair', { headers: auth() }, 3000).catch(() => {});
       }
       await saveToken(null);
       set('needs-pairing');
