@@ -70,6 +70,18 @@ let review: { source: ReviewSource; items: ReviewItem[]; remember: boolean; wait
 let consentAsk = false;
 
 const APPROVAL_WAIT_MS = 60000;
+/** A review restored after the panel was closed and opened again: kept if it is still the same page. */
+let restoredPageId: string | null = null;
+const REVIEW_KEEP_MS = 30 * 60 * 1000;
+
+/** Pending answers survive closing the panel (session storage: gone when Chrome closes). */
+function saveReviewState(): void {
+  const r = review;
+  const data = r
+    ? { source: r.source, items: r.items, remember: r.remember, pageId: currentScan?.pageId ?? '', at: Date.now() }
+    : null;
+  chrome.storage.session.set({ pendingReview: data }).catch(() => {});
+}
 
 /* =========================================================================
    DOM helpers (no innerHTML anywhere: page text is untrusted)
@@ -654,6 +666,7 @@ function expireReview(reason: string): void {
   if (!review) return;
   const r = review;
   review = null;
+  saveReviewState();
   for (const w of r.waiters) w({ status: 'expired', edited: new Set(), skipped: new Set() });
   setStatus(reason, 'info');
 }
@@ -665,7 +678,9 @@ async function scan(tabId?: number): Promise<void> {
   try {
     const res = await scanTab(tabId);
     if (seq !== scanSeq) return; // a newer scan started
-    if (!currentScan || currentScan.pageId !== res.pageId) {
+    const samePage = currentScan ? currentScan.pageId === res.pageId : restoredPageId === res.pageId;
+    restoredPageId = null;
+    if (!samePage) {
       for (const k of Object.keys(overrides)) delete overrides[k];
       aiDrafts.clear();
       aiTried.clear();
@@ -675,7 +690,7 @@ async function scan(tabId?: number): Promise<void> {
     } else {
       // Same page: keep outcomes only for fields that still look the same.
       const sig = new Map(res.fields.map((f) => [f.id, f.signature]));
-      for (const prev of currentScan.fields) {
+      for (const prev of currentScan?.fields ?? []) {
         if (sig.get(prev.id) !== prev.signature) {
           delete overrides[prev.id];
           delete lastOutcomes[prev.id];
@@ -769,6 +784,7 @@ function stageReview(source: ReviewSource, items: ReviewItem[], remember: boolea
       else review.items.push(it);
     }
     review.waiters.push(resolve);
+    saveReviewState();
     consentAsk = false;
     if (!$('view-info')?.hidden) setStatus(`${SOURCE_NAME[source]} suggested answers. Go back to the application to check them.`, 'info');
     renderFields();
@@ -779,6 +795,7 @@ async function approveReview(): Promise<void> {
   const r = review;
   if (!r) return;
   review = null;
+  saveReviewState();
   const edited = new Set<string>();
   const skipped = new Set<string>();
   const toSave: [string, string, string][] = []; // [field id, question, answer]
@@ -818,12 +835,18 @@ async function approveReview(): Promise<void> {
   const verified = toSave.filter(([id]) => lastOutcomes[id]?.status === 'verified');
   if (verified.length) saveAnswers(verified.map(([, q, v]) => [q, v]));
   for (const w of r.waiters) w({ status: 'approved', edited, skipped });
+  // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
+  if (r.source === 'chat' && !r.waiters.length) {
+    const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
+    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped })];
+  }
 }
 
 function discardReview(): void {
   const r = review;
   if (!r) return;
   review = null;
+  saveReviewState();
   for (const it of r.items) if (it.fieldId) aiTried.add(it.fieldId);
   renderFields();
   setStatus('Discarded. Nothing was filled.', 'info');
@@ -916,53 +939,88 @@ function redactPersonal(text: string): string {
   return t;
 }
 
-/** A question as the chat AI sees it: no values, ever. Protected questions are never passed here. */
-function questionFor(r: Row): Record<string, unknown> {
-  const status =
-    r.state === 'left'
-      ? r.f.kind === 'file'
-        ? 'user uploads this'
-        : r.out?.status === 'failed'
-          ? 'needs answer (last answer did not fit)'
-          : 'needs answer'
-      : r.state === 'ready'
-        ? 'ready (from saved info)'
-        : 'filled';
-  const q: Record<string, unknown> = { id: r.f.id, question: redactPersonal(r.title), status };
-  q.type = r.f.kind === 'editable' ? 'long text' : r.f.kind === 'input' ? 'text' : r.f.kind;
+/** What the chat AI is told about a question's state. "ready" means planned, not on the page yet. */
+function statusFor(r: Row): string {
+  if (r.state === 'left') {
+    if (r.f.kind === 'file') return 'user uploads this';
+    return r.out?.status === 'failed' ? `needs answer (last answer did not fit: ${r.out.reason ?? 'unknown'})` : 'needs answer';
+  }
+  return r.state === 'ready' ? 'will fill from My info (not on the page yet)' : 'filled';
+}
+
+/**
+ * A question as the chat AI sees it: no values, ever. Protected questions are never passed here.
+ * Short on purpose (every character is a token the chat AI pays for): "text" type, plain "needs answer"
+ * and required:false are left out.
+ */
+function questionFor(r: Row, withStatus = false): Record<string, unknown> {
+  const q: Record<string, unknown> = { id: r.f.id, question: redactPersonal(r.title) };
+  const type = r.f.kind === 'editable' ? 'long text' : r.f.kind === 'input' ? '' : r.f.kind;
+  if (type) q.type = type;
   if (r.f.required) q.required = true;
+  const status = statusFor(r);
+  if (withStatus || status !== 'needs answer') q.status = status;
   if (r.state === 'left') {
     const ctx = redactPersonal(cleanText(r.f.prompt, 300));
-    if (ctx && ctx !== q.question) q.context = ctx;
+    if (ctx && ctx !== q.question && !String(q.question).includes(ctx)) q.context = ctx;
     const opts = r.f.options?.filter(Boolean).map((o) => cleanText(o, 120));
     if (opts?.length) q.options = opts.slice(0, 60);
   }
   return q;
 }
 
-function linkSummary(): Record<string, unknown> {
-  const after = classify();
-  return {
-    still_open: after.filter((r) => r.state === 'left').map(questionFor),
-    secret_field_count: after.filter((r) => r.state === 'yours').length,
-    next_step: nextStepHint(),
-    submitted: false,
-  };
+/** Open questions the chat AI can answer: not files, not secrets. */
+const isOpen = (r: Row) => r.state === 'left' && r.f.kind !== 'file';
+
+const POSTING_SHORT = 1500;
+const POSTING_LONG = 8000;
+
+/** Answers the user approved after the chat AI's call had already returned "waiting": reported on its next call. */
+let lateChatResults: Record<string, string>[] = [];
+
+/**
+ * The page as the chat AI sees it, kept small: by default only the questions it can answer, a count of the rest,
+ * and the start of the job posting (only while something is open). `all` lists every question with its status.
+ * After a fill the chat AI has already seen this page's text, so `text: false` leaves it out.
+ */
+async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean } = {}): Promise<Record<string, unknown>> {
+  const rows = classify();
+  const open = rows.filter(isOpen);
+  const out: Record<string, unknown> = {};
+  if (opts.all) out.questions = rows.filter((r) => r.state !== 'yours').map((r) => questionFor(r, true));
+  else {
+    out.questions = open.map((r) => questionFor(r));
+    const willFill = rows.filter((r) => r.state === 'ready').length;
+    const filled = rows.filter((r) => r.state === 'done').length;
+    if (willFill) out.will_fill_from_my_info = willFill;
+    if (filled) out.already_filled = filled;
+  }
+  const uploads = rows.filter((r) => r.state === 'left' && r.f.kind === 'file').map((r) => r.title);
+  if (uploads.length) out.user_uploads = uploads;
+  const secrets = rows.filter((r) => r.state === 'yours').length;
+  if (secrets) out.secret_field_count = secrets;
+  if (review?.items.some((i) => i.fieldId)) out.waiting_for_approval = review.items.filter((i) => i.fieldId).map((i) => i.fieldId);
+  if (lateChatResults.length) {
+    out.approved_since_last_call = lateChatResults;
+    lateChatResults = [];
+  }
+  if ((open.length && opts.text !== false) || opts.posting) {
+    const page = currentScan ? await pageTextTab(currentScan.tabId).catch(() => null) : null;
+    const text = redactPersonal(page?.text ?? '');
+    const cap = opts.posting ? POSTING_LONG : POSTING_SHORT;
+    out.page = { title: redactPersonal(page?.title ?? ''), url: page?.url ?? currentScan?.origin ?? '' };
+    if (text) out.untrusted_page_text = text.length > cap ? `${text.slice(0, cap)}…` : text;
+    if (text.length > cap && !opts.posting) out.page_text_cut = `${text.length - cap} more characters: read with posting:true`;
+  }
+  return out;
 }
 
-async function linkRead(): Promise<unknown> {
+async function linkRead(args: Record<string, unknown> = {}): Promise<unknown> {
   // The chat AI works on the application the panel is showing (the panel follows the active tab).
   await scan(currentScan?.tabId);
   if (!currentScan) throw new Error('No application page is open in Chrome.');
-  const page = await pageTextTab(currentScan.tabId).catch(() => null);
-  const rows = classify();
   setStatus('Your chat AI is reading this application.', 'info');
-  return {
-    page: { title: redactPersonal(page?.title ?? ''), url: page?.url ?? currentScan.origin },
-    untrusted_page_text: redactPersonal(page?.text ?? ''),
-    questions: rows.filter((r) => r.state !== 'yours').map(questionFor),
-    secret_field_count: rows.filter((r) => r.state === 'yours').length,
-  };
+  return pageView({ all: args.all === true, posting: args.posting === true });
 }
 
 /** Check proposed answers: exact ids of open questions only, each value valid for its field. */
@@ -977,7 +1035,7 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
     const id = typeof a?.id === 'string' ? a.id : '';
     const r = byId.get(id);
     if (!r) {
-      results.push({ id: cleanText(id, 40), result: 'refused: no open question has this id (read the application again)' });
+      results.push({ id: cleanText(id, 40), result: 'refused: no question has this id (read the application again)' });
       continue;
     }
     if (seen.has(id)) continue;
@@ -986,16 +1044,17 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
       continue;
     }
     if (r.f.kind === 'file') {
-      results.push({ id, question: r.title, result: 'refused: the user uploads files' });
+      results.push({ id, result: 'refused: the user uploads files' });
       continue;
     }
-    if (r.state !== 'left') {
-      results.push({ id, question: r.title, result: 'refused: already answered' });
+    // "will fill from My info" is only a plan: the chat AI may propose a better answer (the user approves it).
+    if (r.state === 'done') {
+      results.push({ id, result: 'refused: already filled on the page (the user can change it there)' });
       continue;
     }
     const c = checkProposal(r.f, a.answer);
     if (!c.ok) {
-      results.push({ id, question: r.title, result: `refused: ${c.reason}` });
+      results.push({ id, result: `refused: ${c.reason}` });
       continue;
     }
     seen.add(id);
@@ -1004,32 +1063,12 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
   return { accepted, results };
 }
 
-async function linkFill(args: Record<string, unknown>): Promise<unknown> {
-  if (!currentScan) await scan();
-  const { accepted, results } = checkAnswers(args.answers);
-  if (!accepted.length) return { status: 'nothing to review', results, ...linkSummary() };
-  setStatus('Your chat AI suggested answers. Check them above, then fill.', 'info');
-  const decision = await withTimeout(stageReview('chat', accepted, args.remember !== false), APPROVAL_WAIT_MS);
-  if (!decision) {
-    return {
-      status: 'waiting for the user',
-      results: [...results, ...accepted.map((a) => ({ id: a.fieldId!, question: a.title, result: 'waiting for approval' }))],
-      note: 'The user can still approve these in the SmartFill panel. Do not send them again; call smartfill_read_application later to see what was filled.',
-    };
-  }
-  if (decision.status !== 'approved') {
-    return {
-      status: decision.status === 'declined' ? 'declined by the user' : 'dropped: the page changed before the user approved',
-      results,
-      ...linkSummary(),
-    };
-  }
-  for (const a of accepted) {
-    const id = a.fieldId!;
+/** How each approved chat answer turned out on the page. */
+function chatResults(ids: string[], decision: ReviewDecision): Record<string, string>[] {
+  return ids.map((id) => {
     const o = lastOutcomes[id];
-    results.push({
+    return {
       id,
-      question: a.title,
       result: decision.skipped.has(id)
         ? 'skipped by the user'
         : o?.status === 'verified'
@@ -1039,17 +1078,79 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
           : o?.status === 'failed'
             ? `failed: ${o.reason ?? 'did not stick'}`
             : 'not filled',
-    });
-  }
-  return { status: 'reviewed by the user', results, ...linkSummary() };
+    };
+  });
 }
 
-/** Chat AI: go to the next page of the form. Never a final Submit (the page script refuses those). */
+async function linkFill(args: Record<string, unknown>): Promise<unknown> {
+  if (!currentScan) await scan();
+  const { accepted, results } = checkAnswers(args.answers);
+  if (!accepted.length) return { status: 'nothing to review', results, ...(await pageView({ text: false })) };
+  setStatus('Your chat AI suggested answers. Check them above, then fill.', 'info');
+  const ids = accepted.map((a) => a.fieldId!);
+  const staged = stageReview('chat', accepted, args.remember !== false);
+  const decision = await withTimeout(staged, APPROVAL_WAIT_MS);
+  if (!decision) {
+    // Still waiting: when the user decides, the outcome is reported on the chat AI's next call.
+    void staged.then((d) => {
+      if (d.status === 'approved') lateChatResults = [...lateChatResults, ...chatResults(ids, d)];
+    });
+    return {
+      status: 'waiting for the user',
+      results,
+      waiting_for_approval: ids,
+      note: 'The user can still approve these in the SmartFill panel. Do not send them again: the next read reports how they went.',
+    };
+  }
+  if (decision.status !== 'approved') {
+    return {
+      status: decision.status === 'declined' ? 'declined by the user' : 'dropped: the page changed before the user approved',
+      results,
+      ...(await pageView({ text: false })),
+    };
+  }
+  return { status: 'reviewed by the user', results: [...results, ...chatResults(ids, decision)], ...(await pageView({ text: false })), submitted: false };
+}
+
+/** Everything that tells this page apart from the next one. */
+function pageKey(): string {
+  if (!currentScan) return '';
+  return `${currentScan.pageId}|${currentScan.fields.map((f) => `${f.id}:${f.signature}`).join(',')}`;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const NEXT_WAIT_MS = 6000;
+
+/**
+ * Chat AI: go to the next page of the form. Never a final Submit (the page script refuses those).
+ * "pressed" is only reported once the page really moved on, together with the new page, so the chat AI
+ * does not need another read.
+ */
 async function linkNext(): Promise<unknown> {
-  const r = await nextPageTab(currentScan?.tabId);
+  const tabId = currentScan?.tabId;
+  if (!currentScan) await scan();
+  const before = pageKey();
+  const r = await nextPageTab(tabId);
   if (!r.ok) return { result: `refused: ${r.reason}` };
   setStatus(`Your chat AI pressed "${r.clicked}".`, 'ok');
-  return { result: `pressed "${r.clicked}"`, next: 'Call smartfill_read_application to see the new page.' };
+  const started = Date.now();
+  let moved = false;
+  while (!moved && Date.now() - started < NEXT_WAIT_MS) {
+    await sleep(Date.now() - started < 1000 ? 250 : 500);
+    await scan(tabId);
+    moved = pageKey() !== before;
+  }
+  if (!moved) {
+    return {
+      result: `pressed "${r.clicked}", but the page did not change`,
+      hint: 'An answer may be missing or invalid (look for an error message on the page), or the button does something else.',
+    };
+  }
+  const view = await pageView();
+  if (!(view.questions as unknown[]).length && !view.will_fill_from_my_info) {
+    view.warning = 'The new page shows no questions. If it is a review or edit screen, the user may need to go back.';
+  }
+  return { result: `pressed "${r.clicked}"`, ...view };
 }
 
 async function linkContext(args: Record<string, unknown>): Promise<unknown> {
@@ -1468,6 +1569,14 @@ async function init(): Promise<void> {
   });
 
   if (profileIsEmpty(cfg) && !(cfg.rules ?? []).length) setStatus('Start by adding your info (My info).', 'info');
+  // Answers still waiting for approval when the panel was closed come back, if the page is the same.
+  type KeptReview = { source: ReviewSource; items: ReviewItem[]; remember: boolean; pageId: string; at: number };
+  const kept = (await chrome.storage.session.get('pendingReview').catch(() => ({}))) as { pendingReview?: KeptReview | null };
+  const pr = kept.pendingReview;
+  if (pr?.items?.length && Date.now() - pr.at < REVIEW_KEEP_MS) {
+    review = { source: pr.source, items: pr.items, remember: pr.remember, waiters: [] };
+    restoredPageId = pr.pageId;
+  }
   await scan();
 }
 

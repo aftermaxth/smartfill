@@ -653,7 +653,10 @@ async function run() {
       assert.ok(app.untrusted_page_text.includes('Acme'), `job posting text is shared: ${JSON.stringify(app.page)}`);
       assert.equal(app.rules, undefined, 'no instructions mixed into the data');
       const skills = app.questions.find((q) => /skills/i.test(q.question));
-      assert.equal(skills.status, 'needs answer');
+      assert.ok(skills, 'open questions are listed');
+      assert.equal(skills.status, undefined, 'a plain open question carries no status (fewer tokens)');
+      assert.ok(app.untrusted_page_text.length <= 1501, 'the page text is cut to a short excerpt by default');
+      assert.ok(!readRes.content[1].text.includes('\n  '), 'replies are compact JSON');
       assert.ok(!JSON.stringify(app).includes('ada@example.com'), 'contact details must not go to the chat AI');
 
       // A second chat starts its own copy of the link: it can't have the port, so it relays through this one.
@@ -701,7 +704,7 @@ async function run() {
 
       // Declining sends nothing to the page.
       const why = app.questions.find((q) => /why do you want/i.test(q.question));
-      if (why && why.status === 'needs answer') {
+      if (why) {
         const declined = tool('smartfill_fill_answers', { answers: [{ id: why.id, answer: 'INJECTED' }] });
         await panel.waitForFunction(() => !document.querySelector('#second').hidden, null, { timeout: 10000 });
         await panel.locator('#second').click();
@@ -710,10 +713,11 @@ async function run() {
       }
 
       // The chat AI moves the form on with the page's own Next button.
-      assert.equal((await tool('smartfill_next_page')).result, 'pressed "Next"');
+      // It only says "pressed" once the page moved on, and it brings the next page with it: no extra read.
+      const step3 = await tool('smartfill_next_page');
+      assert.equal(step3.result, 'pressed "Next"');
       await panel.waitForFunction(() => document.querySelectorAll('.field-card.left').length === 4, null, { timeout: 8000 });
-      const step3 = await tool('smartfill_read_application');
-      assert.equal(step3.secret_field_count, 0);
+      assert.equal(step3.secret_field_count, undefined, 'no secret fields on this page');
       const gender = step3.questions.find((q) => q.question === 'Gender');
       assert.ok(gender && gender.options.includes('Female'), 'self-identification questions are available to the chat AI');
       // Still only with the user's approval, and never submitted.
@@ -741,7 +745,7 @@ async function run() {
       assert.equal(await page.evaluate(() => window.__submitted), 0, 'a form-sending Continue is not pressed');
       // ...but a form-sending Next on a page that says "Step 1 of 2" is the way to step 2.
       await openFixture('boundary-next-page.html?case=fake-submit-next', 'Short bio');
-      assert.equal((await tool('smartfill_next_page')).result, 'pressed "Next"');
+      assert.match((await tool('smartfill_next_page')).result, /^pressed "Next"/);
       assert.equal(await page.evaluate(() => window.__submitted), 1, 'that Next sends step 1, by design');
       await page.evaluate(() => (window.__submitted = 0));
       // R1-02: zero-width characters don't hide a secret field; R1-23: placeholder options aren't choices.
@@ -764,6 +768,7 @@ async function run() {
       assert.match(badDate.results[0].result, /^refused: must be a real date/);
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
+      let lastNext = null;
       const nextOn = async (html, marker) => {
         await page.setContent(`<form onsubmit="event.preventDefault(); window.__submitted = (window.__submitted || 0) + 1">
           <label for="q1">${marker}</label><input id="q1">${html}</form>`);
@@ -771,7 +776,8 @@ async function run() {
         await page.bringToFront();
         await panel.locator('#scan').click();
         await panel.waitForFunction((t) => (document.querySelector('#fields')?.textContent || '').includes(t), marker, { timeout: 10000 });
-        return (await tool('smartfill_next_page')).result;
+        lastNext = await tool('smartfill_next_page');
+        return lastNext.result;
       };
       const hits = () => page.evaluate(() => window.__hit);
       // A visual stepper whose current step is its last one: even a plain "Continue" is not pressed.
@@ -797,22 +803,35 @@ async function run() {
       );
       assert.deepEqual(await hits(), []);
       // Icon buttons: the aria-label decides, so "Previous step ›" is never taken for Next.
-      assert.equal(
+      assert.match(
         await nextOn(`<p>Step 2 of 4</p><button type="button" aria-label="Previous step" onclick="__hit.push('prev')">›</button>
           <button type="button" aria-label="Next step" onclick="__hit.push('next')">›</button>`, 'Icon note'),
-        'pressed "Next step"'
+        /^pressed "Next step", but the page did not change/
       );
       assert.deepEqual(await hits(), ['next']);
       // "Continue with LinkedIn" and "Save & Continue Later" are not the way forward.
-      assert.equal(
+      assert.match(
         await nextOn(`<p>Step 1 of 3</p><button type="button" onclick="__hit.push('sso')">Continue with LinkedIn</button>
           <button type="button" onclick="__hit.push('later')">Save &amp; Continue Later</button>
           <button type="button" onclick="__hit.push('next')">Next</button>`, 'SSO note'),
-        'pressed "Next"'
+        /^pressed "Next"/
       );
       assert.deepEqual(await hits(), ['next']);
       // German Next.
-      assert.equal(await nextOn(`<p>Schritt 2 von 4</p><button type="button" onclick="__hit.push('weiter')">Weiter</button>`, 'Notiz'), 'pressed "Weiter"');
+      assert.match(await nextOn(`<p>Schritt 2 von 4</p><button type="button" onclick="__hit.push('weiter')">Weiter</button>`, 'Notiz'), /^pressed "Weiter"/);
+      // A button that opens an edit or review screen is not the next step (seen on a real careers site).
+      assert.match(
+        await nextOn(`<button type="button" onclick="__hit.push('review')">Review my information</button>`, 'Review note'),
+        /^refused/
+      );
+      assert.deepEqual(await hits(), []);
+      // A Next that swaps in the next step is reported with the new questions.
+      const swapped = await nextOn(
+        `<p>Step 1 of 2</p><button type="button" onclick="__hit.push('n'); this.closest('form').innerHTML = '<label for=q2>Second step note</label><input id=q2><p>Step 2 of 2</p>'">Next</button>`,
+        'First step note'
+      );
+      assert.equal(swapped, 'pressed "Next"');
+      assert.deepEqual(lastNext.questions.map((q) => q.question), ['Second step note']);
       await page.evaluate(() => (window.__submitted = 0));
 
       // Notes for later pages also need approval.
@@ -849,6 +868,37 @@ async function run() {
       await page.waitForFunction(() => document.getElementById('fav').value === 'Curiosity', null, { timeout: 8000 });
       assert.equal(await page.locator('#cnt').inputValue(), '', 'a value outside the options is refused');
       assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
+
+      // An answer SmartFill only planned from My info ("will fill") can be replaced, with approval.
+      await page.setContent(`<form><label for="pf">First name</label><input id="pf"><label for="pc">Favorite color</label><input id="pc"></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite color'));
+      const planned = await tool('smartfill_read_application', { all: true });
+      const first = planned.questions.find((q) => q.question === 'First name');
+      assert.match(first.status, /^will fill from My info/);
+      const replace = tool('smartfill_fill_answers', { answers: [{ id: first.id, answer: 'Augusta' }], remember: false });
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      assert.equal((await replace).results[0].result, 'filled');
+      assert.equal(await page.locator('#pf').inputValue(), 'Augusta');
+
+      // Answers waiting for approval survive closing the panel; the next read says how they went.
+      const color = planned.questions.find((q) => q.question === 'Favorite color');
+      const orphan = call('smartfill_fill_answers', { answers: [{ id: color.id, answer: 'Teal' }], remember: false }).catch(() => null);
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      await panel.close();
+      const panel2 = await ctx.newPage();
+      panel2.on('pageerror', (e) => errors.push(`panel2:${e.message}`));
+      await page.bringToFront();
+      await panel2.goto(`chrome-extension://${extId}/sidepanel.html`);
+      await page.bringToFront();
+      await panel2.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 15000 });
+      await panel2.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('pc').value === 'Teal', null, { timeout: 8000 });
+      const after = await tool('smartfill_read_application');
+      assert.deepEqual(after.approved_since_last_call, [{ id: color.id, result: 'filled' }]);
+      void orphan;
       console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, secret-field rule, pasted reply)');
     } finally {
       link.kill();

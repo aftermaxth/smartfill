@@ -95,6 +95,8 @@ const NOT_NEXT_CTA_RE = new RegExp(
   W(
     [
       String.raw`back|previous|prev|cancel|later|exit|quit|close|log ?in|sign (in|up)|continue with|job details|next job|similar jobs?|view`,
+      // Screens that look at or change what was entered, not the next step ("Review my information" opened an edit view).
+      String.raw`review (my|your) (information|info|details|profile|resume|cv)|edit|import|preview|add (another|more|new)|upload`,
       String.raw`anterior|atr(á|a)s|volver|pr(é|e)c(é|e)dent|retour|zur(ü|u)ck`,
     ].join('|')
   ),
