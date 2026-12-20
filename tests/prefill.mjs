@@ -117,7 +117,11 @@ function startFixtureServer() {
       const { port } = srv.address();
       done({
         origin: `http://127.0.0.1:${port}`,
-        close: () => new Promise((r) => srv.close(r)),
+        close: () =>
+          new Promise((r) => {
+            srv.closeAllConnections?.();
+            srv.close(r);
+          }),
       });
     });
   });

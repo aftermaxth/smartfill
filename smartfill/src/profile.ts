@@ -1,4 +1,5 @@
-import type { Config, Rule } from './types.ts';
+import { norm } from './shared.ts';
+import type { Config, FieldIR, Rule } from './types.ts';
 
 /**
  * The job seeker's own info, typed once in "My info" and turned into fill rules.
@@ -204,4 +205,110 @@ export function effectiveConfig(cfg: Config): Config {
 
 export function profileIsEmpty(cfg: Config): boolean {
   return !Object.values(cfg.profile ?? {}).some((v) => v && v.trim());
+}
+
+/**
+ * Returns true when a My info profile appears to hold demo/sample persona data
+ * (such as RFC 2606 example.com addresses or the built-in Ada Lovelace / Sam Rivera demos).
+ * Returns false for empty profiles and for real or non-example test profiles.
+ */
+export function looksLikeSample(profile?: Record<string, string> | null): boolean {
+  if (!profile || typeof profile !== 'object') return false;
+  const vals = Object.values(profile).map((v) => (typeof v === 'string' ? v.trim() : ''));
+  if (!vals.some(Boolean)) return false;
+
+  const get = (k: string) => (typeof profile[k] === 'string' ? profile[k]!.trim().toLowerCase() : '');
+  const email = get('email');
+  const first = get('firstName');
+  const last = get('lastName');
+  const full = get('fullName');
+  const phone = get('phone');
+  const linkedin = get('linkedin');
+  const website = get('website');
+  const company = get('currentCompany');
+
+  if (email && /@([a-z0-9-]+\.)*example\.(com|org|net)$/i.test(email)) return true;
+  if ((first === 'ada' && last === 'lovelace') || full === 'ada lovelace') return true;
+  if ((first === 'sam' && last === 'rivera') || full === 'sam rivera') return true;
+  if (company === 'analytical engines') return true;
+
+  const hasSampleUrl =
+    /(^|\/\/|\.)example\.(com|org|net)(\/|$)/i.test(linkedin) ||
+    /(^|\/\/|\.)example\.(com|org|net)(\/|$)/i.test(website) ||
+    /linkedin\.com\/in\/ada\b/i.test(linkedin);
+  const hasSamplePhone = ['555-123-4567', '(555) 123-4567', '201-555-0123'].includes(phone);
+  if (hasSampleUrl && (first === 'ada' || first === 'sam' || hasSamplePhone || !first)) return true;
+
+  return false;
+}
+
+/**
+ * Returns ProfileField definitions asked for by `questions` that are missing from `cfg`
+ * (or all matching ProfileFields when `cfg` is omitted, e.g. when passed unanswered questions).
+ * Skips protected fields, file upload widgets, and (when `cfg` is provided) already-filled fields.
+ */
+export function missingProfileFields(
+  questions: FieldIR[],
+  cfg?: Config | Record<string, string>
+): ProfileField[] {
+  let profile: Record<string, string> | undefined;
+  if (cfg) {
+    if ('rules' in cfg || 'vars' in cfg || 'profile' in cfg || 'answers' in cfg) {
+      profile = (cfg as Config).profile ?? {};
+    } else {
+      profile = cfg as Record<string, string>;
+    }
+  }
+
+  const hasValue = (key: string): boolean => {
+    if (!profile) return false;
+    if ((profile[key] ?? '').trim()) return true;
+    if (key === 'fullName' && (profile.firstName ?? '').trim() && (profile.lastName ?? '').trim()) {
+      return true;
+    }
+    if (key === 'phoneCountryCode' && (profile.country ?? '').trim() && dialCodeForCountry(profile.country)) {
+      return true;
+    }
+    return false;
+  };
+
+  const compiled = PROFILE_FIELDS.map((field) => ({
+    field,
+    re: new RegExp(field.match, 'i'),
+    excludeRe: field.excludeMatch ? new RegExp(field.excludeMatch, 'i') : null,
+  }));
+
+  const missing: ProfileField[] = [];
+  const seen = new Set<string>();
+
+  for (const q of questions) {
+    if (q.protected || q.kind === 'file') continue;
+    if (cfg !== undefined && norm(q.value) !== '') continue;
+
+    const haystack = norm(`${q.prefix} ${q.label} ${q.suffix}`);
+    const fullHaystack = norm(`${haystack} ${q.prompt}`);
+    const isYesNo =
+      Boolean(q.options?.length) &&
+      q.options!.every((o) => /^(yes|no)\b/i.test(norm(o)));
+
+    let matched: ProfileField | null = null;
+    for (const target of [haystack, fullHaystack]) {
+      for (const { field, re, excludeRe } of compiled) {
+        if (isYesNo && field.input !== 'yesno') continue;
+        if (excludeRe && excludeRe.test(fullHaystack)) continue;
+        if (re.test(target)) {
+          matched = field;
+          break;
+        }
+      }
+      if (matched) break;
+    }
+
+    if (matched && !hasValue(matched.key) && !seen.has(matched.key)) {
+      seen.add(matched.key);
+      missing.push(matched);
+    }
+  }
+
+  return missing;
 }

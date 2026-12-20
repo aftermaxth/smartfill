@@ -19,7 +19,7 @@ import {
   valuesEquivalent,
 } from '../smartfill/src/shared.ts';
 import { containsWord, pickOptionMatch } from '../smartfill/src/drivers.ts';
-import { effectiveConfig } from '../smartfill/src/profile.ts';
+import { effectiveConfig, looksLikeSample, missingProfileFields } from '../smartfill/src/profile.ts';
 import type { Config, FieldIR, SiteMemoryMap } from '../smartfill/src/types.ts';
 
 const baseField = (over: Partial<FieldIR> = {}): FieldIR => {
@@ -450,4 +450,80 @@ test('B4 rules: country vs workAuth, education dates, degree synonyms, availabil
   });
   const intlPhone = baseField({ id: 'ph', kind: 'input', label: 'Phone', phoneCountry: '+1 ▾' });
   assert.equal(resolveField(intlPhone, 'https://gh.test', ukCfg, {})?.value, '+44 20-7946-0958');
+});
+
+test('B5 looksLikeSample detects sample/demo profiles without false positives on real or .test profiles', () => {
+  assert.equal(looksLikeSample(null), false);
+  assert.equal(looksLikeSample(undefined), false);
+  assert.equal(looksLikeSample({}), false);
+  assert.equal(looksLikeSample({ firstName: '  ', email: '' }), false);
+
+  assert.equal(looksLikeSample({ firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' }), true);
+  assert.equal(looksLikeSample({ email: 'jane@example.com' }), true);
+  assert.equal(looksLikeSample({ email: 'bob@mail.example.org' }), true);
+  assert.equal(looksLikeSample({ email: 'alice@example.net' }), true);
+  assert.equal(looksLikeSample({ firstName: 'Sam', lastName: 'Rivera' }), true);
+  assert.equal(looksLikeSample({ fullName: 'Ada Lovelace' }), true);
+  assert.equal(looksLikeSample({ currentCompany: 'Analytical Engines' }), true);
+  assert.equal(looksLikeSample({ linkedin: 'https://linkedin.com/in/ada', phone: '555-123-4567' }), true);
+
+  // Real person named Ada and non-example .test profile must return false
+  assert.equal(looksLikeSample({ firstName: 'Ada', lastName: 'Smith', email: 'ada.smith@gmail.com' }), false);
+  assert.equal(
+    looksLikeSample({
+      firstName: 'Jordan',
+      lastName: 'Vance',
+      email: 'jordan.vance@cascadia-applicant.test',
+      phone: '503-555-0194',
+    }),
+    false
+  );
+});
+
+test('B5 missingProfileFields finds unpopulated My info fields while skipping protected, file, filled, and guarded fields', () => {
+  const qs: FieldIR[] = [
+    baseField({ id: 'q1', label: 'Phone', kind: 'input' }),
+    baseField({ id: 'q2', label: 'LinkedIn Profile', kind: 'input' }),
+    baseField({ id: 'q3', label: 'Resume', kind: 'file' }),
+    baseField({ id: 'q4', label: 'Password', kind: 'input', protected: true }),
+    baseField({ id: 'q5', label: 'Email', kind: 'input', value: 'user@real.org' }),
+    baseField({ id: 'q6', label: 'Full legal name', kind: 'input' }),
+    baseField({ id: 'q7', label: 'Start date month', prompt: 'Education — Start date month', kind: 'combo' }),
+    baseField({
+      id: 'q8',
+      label: 'Are you legally authorized to work in the country where this job is located?',
+      kind: 'combo',
+      options: ['Yes', 'No'],
+    }),
+    baseField({ id: 'q9', label: 'Phone number duplicate', kind: 'input' }),
+  ];
+
+  // 2-arg form with Config: firstName+lastName satisfies fullName; phone and linkedin and workAuth and eduStartDate are missing
+  const cfg: Config = {
+    vars: {},
+    rules: [],
+    profile: { firstName: 'Jordan', lastName: 'Vance', email: 'jordan@real.org' },
+  };
+  const miss2 = missingProfileFields(qs, cfg).map((f) => f.key);
+  assert.deepEqual(miss2, ['phone', 'linkedin', 'eduStartDate', 'workAuth']);
+  assert.ok(!miss2.includes('startDate'), 'Education start date must not flag Earliest start date');
+  assert.ok(!miss2.includes('country'), 'Yes/No workAuth question must not flag country');
+  assert.ok(!miss2.includes('fullName'), 'firstName + lastName satisfies fullName');
+
+  // 2-arg form with raw profile record
+  const missRaw = missingProfileFields(qs, { phone: '503-555-0194' }).map((f) => f.key);
+  assert.ok(!missRaw.includes('phone'));
+  assert.ok(missRaw.includes('linkedin'));
+
+  // 1-arg form on unanswered questions returns all matching fields (deduplicated)
+  const leftQs = [
+    baseField({ id: 'l1', label: 'Phone' }),
+    baseField({ id: 'l2', label: 'Mobile phone' }),
+    baseField({ id: 'l3', label: 'Resume', kind: 'file' }),
+    baseField({ id: 'l4', label: 'LinkedIn' }),
+  ];
+  assert.deepEqual(
+    missingProfileFields(leftQs).map((f) => f.key),
+    ['phone', 'linkedin']
+  );
 });
