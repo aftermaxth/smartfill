@@ -302,6 +302,43 @@ function readMath(f: SensedField): string {
   return norm((f.el as HTMLInputElement).value ?? '');
 }
 
+async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void> {
+  const shown = norm(countryEl.textContent);
+  const esc = escapeRe(dial);
+  if (new RegExp(`(^|\\D)${esc}(\\D|$)`).test(shown)) return;
+  if (countryEl instanceof HTMLSelectElement) {
+    const opts = [...countryEl.options].filter((o) => !o.disabled);
+    const pick = pickOptionMatch(
+      opts.map((o) => norm(o.text)),
+      dial
+    );
+    if ('index' in pick) {
+      setNativeValue(countryEl, opts[pick.index]!.value);
+    }
+    return;
+  }
+  const trigger = countryEl as HTMLElement;
+  focusEl(trigger);
+  trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  trigger.click?.();
+  await sleep(20);
+  const scope = trigger.closest('.iti__country-container, .iti, .phone, .select__container');
+  const opts = visibleComboOptions(scope);
+  if (!opts.length) return;
+  const pick = pickOptionMatch(
+    opts.map((o) => norm(o.textContent)),
+    dial
+  );
+  if ('index' in pick) {
+    const hit = opts[pick.index]!;
+    hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    (hit as HTMLElement).click?.();
+    await sleep(20);
+  } else {
+    trigger.dispatchEvent(new KeyboardEvent('Escape', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  }
+}
+
 const DRIVERS: Driver[] = [
   {
     id: 'math',
@@ -720,27 +757,36 @@ const DRIVERS: Driver[] = [
     read: (f) => norm((f.el as HTMLInputElement).value),
     write: async (f, val) => {
       const inp = f.el as HTMLInputElement | HTMLTextAreaElement;
+      let targetVal = val;
+      if (f.phoneCountryEl) {
+        const m = /^(\+\d{1,3})\s+(.+)$/.exec(val.trim());
+        if (m) {
+          await applyPhoneCountry(f.phoneCountryEl, m[1]!);
+          targetVal = m[2]!;
+        }
+      }
       if (inp instanceof HTMLInputElement && (inp.type === 'range' || inp.type === 'number')) {
         // "$120,000" or "120k" -> 120000; sliders then snap to their step.
-        const n = parseNumber(val);
-        if (n === null) throw new NoMatchError(`"${val}" is not a number`);
+        const n = parseNumber(targetVal);
+        if (n === null) throw new NoMatchError(`"${targetVal}" is not a number`);
         focusEl(inp);
         setNativeValue(inp, String(n));
         inp.dispatchEvent(new Event('blur', { bubbles: true }));
         return inp.value;
       }
       focusEl(inp);
-      setNativeValue(inp, val);
+      setNativeValue(inp, targetVal);
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
-      if (valuesEquivalent(norm(inp.value), val, 'input')) return;
+      if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;
       await sleep(10);
-      if (valuesEquivalent(norm(inp.value), val, 'input')) return;
+      if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;
 
       // Fallback if framework intercepts paste/beforeinput instead of .value
       focusEl(inp);
-      tryPaste(inp, val);
-      tryBeforeInput(inp, val, 'insertText');
+      tryPaste(inp, targetVal);
+      tryBeforeInput(inp, targetVal, 'insertText');
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
+      return targetVal;
     },
   },
 ];

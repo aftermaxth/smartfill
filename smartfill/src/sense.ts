@@ -155,6 +155,31 @@ function findCheckboxGroup(el: Element): { container: Element; members: Element[
   return null;
 }
 
+function sectionHeading(anchor: Element): string {
+  let cur: Element | null = anchor.parentElement;
+  for (let i = 0; i < 6 && cur && !cur.matches('form, main, body, html'); i++, cur = cur.parentElement) {
+    if (cur.hasAttribute('data-step') || /^step\d+$/i.test(cur.id)) continue;
+    if (
+      !cur.matches(
+        'section, [class*="edu"], [class*="education"], [class*="employment"], [class*="work-history"], [class*="experience"]'
+      )
+    ) {
+      continue;
+    }
+    const aria = norm(cur.getAttribute('aria-label'));
+    const h = cur.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6, :scope > legend');
+    const heading = aria || norm(h?.textContent);
+    if (
+      heading &&
+      /\b(education|academic|school|university|employment|work\s+history|career\s+history)\b/i.test(heading) &&
+      !/questions/i.test(heading)
+    ) {
+      return heading;
+    }
+  }
+  return '';
+}
+
 function singleQuestionHeading(anchor: Element, ownEls: Element[]): string {
   const own = new Set(ownEls);
   let cur: Element | null = anchor.parentElement;
@@ -938,7 +963,24 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     const isGroup = Boolean(groupEls && groupEls.length > 1);
     let parts = labelParts(el, isGroup);
     if (!parts.human.length && anchor !== el) parts = labelParts(anchor, isGroup);
-    const prompt = promptContext(anchor, groupEls, parts.human.length > 0);
+    const isCheckboxGroup = Boolean(
+      groupEls &&
+        groupEls.length > 1 &&
+        groupEls.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox')
+    );
+    const phoneCountry = phoneCountryEl
+      ? phoneCountryEl instanceof HTMLSelectElement
+        ? norm(phoneCountryEl.selectedOptions[0]?.textContent || phoneCountryEl.value)
+        : norm(phoneCountryEl.textContent) || norm(phoneCountryEl.getAttribute('aria-label'))
+      : undefined;
+    const rawPrompt = promptContext(anchor, groupEls, parts.human.length > 0);
+    const secHead = sectionHeading(anchor);
+    const prompt =
+      secHead && !rawPrompt.toLowerCase().includes(secHead.toLowerCase())
+        ? rawPrompt
+          ? `${secHead} — ${rawPrompt}`
+          : secHead
+        : rawPrompt;
     let human = parts.human;
     if (!human.length) {
       const heading = singleQuestionHeading(anchor, [el, anchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);
@@ -975,6 +1017,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       prompt: prompt.slice(0, 500),
       options: cappedOptions?.map((o) => o.slice(0, 120)),
       ...(optionsComplete === false ? { optionsComplete: false } : {}),
+      ...(isCheckboxGroup ? { multi: true } : {}),
+      ...(phoneCountry ? { phoneCountry } : {}),
       value: readInitialValue(el, kind, groupEls),
       required,
       protected: isProt,

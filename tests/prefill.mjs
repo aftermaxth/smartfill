@@ -308,6 +308,41 @@ async function run() {
     );
     assert.equal(await page.locator('#ef-prior').inputValue(), '', 'Ambiguous match must leave field empty');
 
+    // B4 proof assertions on greenhouse-style.html: education dates, availability checkbox, phone country switch
+    await page.goto(`${origin}/greenhouse-style.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => (document.querySelector('#go')?.textContent || '').startsWith('Fill '), null, { timeout: 10000 });
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => /VERIFIED \(\d+\)/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 15000 });
+    assert.equal(await page.locator('#edu_start_month').getAttribute('data-selected'), 'September');
+    assert.equal(await page.locator('#edu_start_year').inputValue(), '2023');
+    assert.equal(await page.locator('#edu_end_month').getAttribute('data-selected'), 'June');
+    assert.equal(await page.locator('#edu_end_year').inputValue(), '2027');
+    const availChecked = await page.locator('input[name="avail_window"]:checked').allInnerTexts();
+    const availVals = await page.locator('input[name="avail_window"]:checked').evaluateAll((els) => els.map((e) => e.value));
+    assert.deepEqual(availVals, ['5/24 - 8/20'], 'Availability checkbox selects only the matching date range');
+    assert.equal(availChecked.length, 1);
+
+    // Also verify intl-tel phone country code switching when profile has UK (+44)
+    await page.goto(`${origin}/greenhouse-style.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await setPanelConfig({
+      ...SYNTHETIC_CONFIG,
+      profile: {
+        ...SYNTHETIC_CONFIG.profile,
+        country: 'United Kingdom',
+        phoneCountryCode: '+44',
+        phone: '20-7946-0958',
+      },
+    });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => (document.querySelector('#go')?.textContent || '').startsWith('Fill '), null, { timeout: 10000 });
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => /VERIFIED \(\d+\)/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 15000 });
+    assert.equal(await page.locator('#phone_country_btn').getAttribute('data-dial-code'), '+44', 'intl-tel switches country picker to +44');
+    assert.equal(await page.locator('#phone').inputValue(), '20-7946-0958', 'local phone number fills cleanly without +44 prefix duplication');
+
     if (process.env.PREFILL_VERBOSE === '1') {
       for (const s of summary) {
         console.log(`\n--- ${s.fixture} (${s.outText.trim()}) ---`);

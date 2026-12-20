@@ -323,3 +323,131 @@ test('B3 pickOptionMatch: exact > unique word-bounded start > unique whole word 
   const none = pickOptionMatch(['Remote', 'Hybrid'], 'Onsite');
   assert.ok('error' in none && /No option matches/i.test(none.error) && none.error.includes('Remote'));
 });
+
+test('B4 rules: country vs workAuth, education dates, degree synonyms, availability windows, sponsorship variants, reworded answers', () => {
+  const cfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: {
+      firstName: 'Jordan',
+      lastName: 'Vance',
+      country: 'United States',
+      phoneCountryCode: '+1',
+      phone: '503-555-0194',
+      startDate: '2027-05-24',
+      endDate: '2027-08-20',
+      eduStartDate: '2023-09-01',
+      eduEndDate: '2027-06-15',
+      school: 'Pacific Northwest Institute of Technology',
+      degree: 'Bachelor of Science',
+      major: 'Mechanical Engineering',
+      workAuth: 'Yes',
+      sponsorship: 'No',
+      hearAbout: 'LinkedIn',
+    },
+    answers: [
+      { question: 'Why do you want to work at Acme?', answer: 'Strong robotics hardware lab.' },
+      { question: 'Are you 16 or older?', answer: 'Yes' },
+    ],
+  });
+
+  // Country must not hijack "in the country where this job is located" workAuth question
+  const workAuthLoc = baseField({
+    id: 'wa',
+    kind: 'combo',
+    label: 'Are you legally authorized to work in the country where this job is located?',
+    options: ['Yes', 'Yes, with temporary authorization', 'No'],
+  });
+  assert.equal(resolveField(workAuthLoc, 'https://ef.test', cfg, {})?.value, 'Yes');
+
+  // Inverted sponsorship ("without requiring sponsorship")
+  const withoutSponsor = baseField({
+    id: 'ws',
+    kind: 'choice',
+    label: 'Are you able to work without employer sponsorship?',
+    options: ['Yes', 'No'],
+  });
+  assert.equal(resolveField(withoutSponsor, 'https://ef.test', cfg, {})?.value, 'Yes');
+
+  // Education dates must use eduStartDate/eduEndDate, never job startDate
+  const eduStartMon = baseField({
+    id: 'esm',
+    kind: 'combo',
+    label: 'Start date month',
+    prompt: 'Education — Start date month',
+    options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  });
+  const eduStartYr = baseField({ id: 'esy', kind: 'input', label: 'Start date year', prompt: 'Education — Start date year' });
+  const eduEndMon = baseField({
+    id: 'eem',
+    kind: 'combo',
+    label: 'End date month',
+    prompt: 'Education — End date month',
+    options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  });
+  const eduEndYr = baseField({ id: 'eey', kind: 'input', label: 'End date year', prompt: 'Education — End date year' });
+  assert.equal(resolveField(eduStartMon, 'https://gh.test', cfg, {})?.value, 'September');
+  assert.equal(resolveField(eduStartYr, 'https://gh.test', cfg, {})?.value, '2023');
+  assert.equal(resolveField(eduEndMon, 'https://gh.test', cfg, {})?.value, 'June');
+  assert.equal(resolveField(eduEndYr, 'https://gh.test', cfg, {})?.value, '2027');
+
+  // Degree synonym adaptation against closed options
+  const deg = baseField({
+    id: 'deg',
+    kind: 'combo',
+    label: 'Degree',
+    options: ["Associate's Degree", "Bachelor's Degree", "Master's Degree"],
+  });
+  assert.equal(resolveField(deg, 'https://gh.test', cfg, {})?.value, "Bachelor's Degree");
+
+  // Availability window checkbox group
+  const avail = baseField({
+    id: 'av',
+    kind: 'choice',
+    multi: true,
+    label: 'Which summer 2027 internship start/end dates are you available for?',
+    options: ['5/24 - 8/20', '6/14 - 9/10', '7/05 - 9/24'],
+  });
+  assert.equal(resolveField(avail, 'https://gh.test', cfg, {})?.value, '5/24 - 8/20');
+
+  // Multi-select availability when two windows fit
+  const widerCfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { startDate: '2027-05-24', endDate: '2027-09-12' },
+  });
+  assert.equal(resolveField(avail, 'https://gh.test', widerCfg, {})?.value, '5/24 - 8/20, 6/14 - 9/10');
+
+  // hearAbout negative guard ("referred by an employee" is Yes/No, not source)
+  const referred = baseField({
+    id: 'ref',
+    kind: 'choice',
+    label: 'Were you referred by an employee?',
+    options: ['Yes', 'No'],
+  });
+  assert.equal(resolveField(referred, 'https://gh.test', cfg, {}), null);
+
+  // Reworded saved answer matching
+  const rewordedWhy = baseField({
+    id: 'why2',
+    kind: 'input',
+    label: 'Why are you interested in working at Boreal Forge Robotics?',
+  });
+  assert.equal(resolveField(rewordedWhy, 'https://gh.test', cfg, {})?.value, 'Strong robotics hardware lab.');
+
+  // Phone country code adaptation + intl-tel dial prepend when different
+  const pcc = baseField({
+    id: 'pcc',
+    kind: 'combo',
+    label: 'Phone country code',
+    options: ['United States (+1)', 'United Kingdom (+44)'],
+  });
+  assert.equal(resolveField(pcc, 'https://gh.test', cfg, {})?.value, 'United States');
+  const ukCfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { country: 'United Kingdom', phone: '20-7946-0958' },
+  });
+  const intlPhone = baseField({ id: 'ph', kind: 'input', label: 'Phone', phoneCountry: '+1 ▾' });
+  assert.equal(resolveField(intlPhone, 'https://gh.test', ukCfg, {})?.value, '+44 20-7946-0958');
+});

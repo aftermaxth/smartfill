@@ -20,6 +20,10 @@ export interface FieldIR {
   options?: string[];
   /** False when a dropdown/choice list exceeded 200 options and was capped. */
   optionsComplete?: boolean;
+  /** True when a choice field represents a multi-select checkbox group. */
+  multi?: boolean;
+  /** Current country/dial text when an intl-tel country picker is paired with a Phone input. */
+  phoneCountry?: string;
   value: string;
   required: boolean;
   protected: boolean;
@@ -32,6 +36,10 @@ export interface Rule {
   type?: 'date' | 'math' | 'choice';
   unit?: string;
   priority?: number;
+  /** Optional negative regex tested against the full field text; skips the rule when matched. */
+  excludeMatch?: string;
+  /** Optional semantic key (e.g. PROFILE_FIELDS key or '__answer__') for context-aware adaptation. */
+  key?: string;
 }
 
 export interface AiConfig {
