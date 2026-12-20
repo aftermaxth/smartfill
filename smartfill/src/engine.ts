@@ -369,11 +369,11 @@ export async function resolveWithAi(
   const safeFields = eligible.map((f) => ({
     id: f.id,
     kind: f.kind,
-    label: cleanText(f.label, 300),
-    prompt: cleanText(f.prompt, 300),
+    label: cleanText(f.label, 600),
+    prompt: cleanText(f.prompt, 600),
     prefix: cleanText(f.prefix, 120),
     suffix: cleanText(f.suffix, 120),
-    options: f.options?.map((o) => cleanText(o, 120)),
+    options: f.options?.map((o) => cleanText(o)),
   }));
   if (!safeFields.length) return [];
 

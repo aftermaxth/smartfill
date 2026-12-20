@@ -432,23 +432,23 @@ function promptContext(anchor: Element, groupEls?: Element[], hasOwnLabel = fals
       const others = [...cur.querySelectorAll(QUESTION_CONTROL_SEL)].some((c) => !ownInside(c));
       if (others && (!isCard || best || hasOwnLabel)) break;
     }
-    // Ancestors only ever hold more text, so once a level passes 500 chars no higher
+    // Ancestors only ever hold more text, so once a level passes 800 chars no higher
     // non-card level can become `best`; only a card ancestor still matters.
     if (overflowed && !isCard) {
       cur = cur.parentElement;
       continue;
     }
-    // Only a 360-char prefix or a "<= 500 chars" check is ever used, so cap the walk.
-    const txt = cleanNodeText(cur, anchor, 501);
-    if (txt.length > 500) overflowed = true;
-    if (txt.length >= 10 && txt.length <= 500) best = txt;
+    // Only a 600-char prefix or a "<= 800 chars" check is ever used, so cap the walk.
+    const txt = cleanNodeText(cur, anchor, 801);
+    if (txt.length > 800) overflowed = true;
+    if (txt.length >= 10 && txt.length <= 800) best = txt;
     if (isCard) {
-      if (txt.length >= 8) return txt.slice(0, 360);
+      if (txt.length >= 8) return txt.slice(0, 600);
       break;
     }
     cur = cur.parentElement;
   }
-  return best.slice(0, 360);
+  return best.slice(0, 600);
 }
 
 function detectKind(el: Element): FieldKind {
@@ -989,7 +989,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     if (!human.length) {
       // No real label (floating labels, bare inputs): use the words drawn next to it,
       // then the question text around it, before falling back to name/id.
-      const near = norm(`${prefix} ${suffix}`) || (prompt.length <= 120 ? prompt : '');
+      const near = norm(`${prefix} ${suffix}`) || (prompt.length <= 600 ? prompt : '');
       if (near) human = [near];
     }
     const label = [...human, ...parts.machine].join(' | ') || `${kind}_${idx + 1}`;
@@ -1011,11 +1011,11 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     const irBase = {
       id: `sf_${idx}`,
       kind,
-      label: label.slice(0, 300),
+      label: label.slice(0, 600),
       prefix: prefix.slice(0, 200),
       suffix: suffix.slice(0, 200),
-      prompt: prompt.slice(0, 500),
-      options: cappedOptions?.map((o) => o.slice(0, 120)),
+      prompt: prompt.slice(0, 600),
+      options: cappedOptions,
       ...(optionsComplete === false ? { optionsComplete: false } : {}),
       ...(isCheckboxGroup ? { multi: true } : {}),
       ...(phoneCountry ? { phoneCountry } : {}),

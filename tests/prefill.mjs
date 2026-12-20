@@ -66,6 +66,7 @@ const B2_CAP_HTML = `<!DOCTYPE html>
   </form>
   <script>
     const bigSel = document.getElementById('big-sel');
+    bigSel.add(new Option('This is a deliberately long option exceeding one hundred twenty characters to verify options are preserved whole without mid-word clipping', 'long_opt'));
     for (let i = 1; i <= 250; i++) bigSel.add(new Option('Option ' + i, 'opt_' + i));
     const bigCombo = document.getElementById('big-combo');
     let menu = null;
@@ -241,6 +242,12 @@ async function run() {
     const efResume = efFields.find((f) => /resume/i.test(f.label));
     assert.equal(efResume?.kind, 'file', 'Eightfold Resume widget is kind=file');
     assert.ok(!efResume?.label.includes('▾'), 'Resume label has no caret noise from other fields');
+    const efLong = efFields.find((f) => /export-control/i.test(f.label));
+    assert.ok(efLong && efLong.label.length > 350, `Expected >350 char question intact, got length ${efLong?.label.length}`);
+    assert.ok(
+      efLong?.label.includes('acknowledge this on-site requirement?'),
+      `B6 long question must come through complete, got: ${efLong?.label}`
+    );
 
     // B2 proof assertions: every custom dropdown reports options without mutating values or leaving menus open
     for (const [fixName, fList] of Object.entries(snapshots)) {
@@ -274,6 +281,10 @@ async function run() {
     assert.equal(capCombo?.value, '', 'Custom combo did not select any option during scan');
     assert.equal(capSelect?.options?.length, 200, 'Select options capped at 200');
     assert.equal(capSelect?.optionsComplete, false, 'Select sets optionsComplete=false when capped');
+    assert.ok(
+      capSelect?.options?.[0]?.endsWith('without mid-word clipping'),
+      `B6 long option (>120 chars) must stay whole, got: ${capSelect?.options?.[0]}`
+    );
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'f-keep', 'Focus restored after B2 scan');
     assert.equal(await page.locator('[role="listbox"]').count(), 0, 'Probed listbox closed cleanly');
 
