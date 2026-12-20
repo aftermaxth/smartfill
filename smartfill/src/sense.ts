@@ -346,7 +346,7 @@ function explicitLabel(el: Element): string {
 }
 
 const SKIP_TEXT_SEL =
-  'script, style, option, button, [role="button"], select, textarea, input, [role="listbox"], .select__menu, .select__placeholder, .select__indicators';
+  'script, style, option, button, [role="button"], select, textarea, input, [role="listbox"], .select__menu, .select__placeholder, .select__indicators, .select__single-value, .select__multi-value';
 
 /**
  * Visible-ish text of `el`, skipping controls/buttons, the `exclude` subtree, and labels
@@ -418,7 +418,8 @@ function spatialAffixes(anchor: Element, fieldRect: DOMRect): { prefix: string; 
     if (!p || anchor.contains(p)) continue;
     const lbl = p.closest('label');
     if (lbl && lbl !== ownLabel && !lbl.contains(anchor)) continue;
-    if (p.closest('button, [role="button"], select, script, style, [aria-hidden="true"], [role="listbox"], .select__menu, .select__placeholder, .select__indicators')) continue;
+    // A dropdown's chosen value ("Company website") is an answer, not words around the question.
+    if (p.closest('button, [role="button"], select, script, style, [aria-hidden="true"], [role="listbox"], .select__menu, .select__placeholder, .select__indicators, .select__single-value, .select__multi-value')) continue;
     const t = norm(node.textContent);
     if (!t) continue;
     range.selectNodeContents(node);

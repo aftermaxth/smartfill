@@ -537,3 +537,19 @@ test('looksLikeFinalHeading: last-page headings, not stepper words or ordinary s
     assert.equal(looksLikeFinalHeading(h), false, h);
   }
 });
+
+test('"How did you hear about us? (LinkedIn, Company website)" asks for a source, not the user\'s URL (R2-09)', () => {
+  const cfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { linkedin: 'https://linkedin.com/in/sam', website: 'https://sam.test', hearAbout: 'LinkedIn' },
+  });
+  const field = (label: string, suffix = ''): FieldIR => ({
+    id: 'f', kind: 'input', label, prefix: '', suffix, prompt: '', value: '', required: false, protected: false, signature: label,
+  });
+  const value = (f: FieldIR) => resolveField(f, 'https://jobs.example', cfg, {})?.value;
+  assert.equal(value(field('How did you hear about our website?')), 'LinkedIn');
+  assert.equal(value(field('Where did you see this job? (LinkedIn, Company website, etc.)')), 'LinkedIn');
+  assert.equal(value(field('LinkedIn profile')), 'https://linkedin.com/in/sam');
+  assert.equal(value(field('Portfolio or personal website')), 'https://sam.test');
+});

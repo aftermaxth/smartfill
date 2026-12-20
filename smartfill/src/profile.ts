@@ -56,6 +56,10 @@ export function dialCodeForCountry(country?: string): string {
   return COUNTRY_DIAL_CODES[c] ?? '';
 }
 
+/** Questions about where the user found the job: their answers name a source, never the user's own URL. */
+const SOURCE_QUESTION =
+  'how did you|where did you|hear(d)? about|find out about|learn(ed)? about|come across|(referral|application|recruiting|lead|job) source|source of (this|your) application';
+
 export const PROFILE_FIELDS: ProfileField[] = [
   { key: 'firstName', label: 'First name', group: 'You', match: 'first[ _-]?name|given name|forename' },
   { key: 'lastName', label: 'Last name', group: 'You', match: 'last[ _-]?name|surname|family name' },
@@ -78,8 +82,16 @@ export const PROFILE_FIELDS: ProfileField[] = [
     placeholder: 'e.g. United States',
   },
   { key: 'city', label: 'City', group: 'Contact', match: '\\bcity\\b|location|where are you (based|located)', placeholder: 'e.g. Hoboken, NJ' },
-  { key: 'linkedin', label: 'LinkedIn URL', group: 'Contact', input: 'url', match: 'linkedin' },
-  { key: 'website', label: 'Website or portfolio', group: 'Contact', input: 'url', match: 'website|portfolio|personal (site|url)|github|\\bblog\\b' },
+  // "How did you hear about us? (LinkedIn, Company website...)" asks for a source, not the user's own URL.
+  { key: 'linkedin', label: 'LinkedIn URL', group: 'Contact', input: 'url', match: 'linkedin', excludeMatch: SOURCE_QUESTION },
+  {
+    key: 'website',
+    label: 'Website or portfolio',
+    group: 'Contact',
+    input: 'url',
+    match: 'website|portfolio|personal (site|url)|github|\\bblog\\b',
+    excludeMatch: SOURCE_QUESTION,
+  },
   { key: 'currentCompany', label: 'Current company', group: 'Work', match: 'current (company|employer)|company name|^employer' },
   { key: 'currentTitle', label: 'Current job title', group: 'Work', match: 'current (job )?title|current (role|position)|job title' },
   { key: 'yearsExperience', label: 'Years of experience', group: 'Work', match: 'years of (\\w+ )?experience|how many years', placeholder: 'e.g. 7' },
