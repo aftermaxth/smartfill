@@ -339,6 +339,99 @@ async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void
   }
 }
 
+/** Pick one choice in a dropdown: open it, find the option, click it (never a button that sends the form). */
+async function writeComboOne(f: SensedField, val: string): Promise<string | void> {
+  const trigger = f.el;
+  const inner = (trigger.matches('input') ? trigger : trigger.querySelector('input')) as HTMLInputElement | null;
+  const scopeContainer = trigger.closest('.select__container, .ef-combo, .iti__country-container, [class*="combobox"]');
+  const closeCombo = () => {
+    for (const t of ['keydown', 'keyup'] as const) {
+      (inner ?? trigger).dispatchEvent(
+        new KeyboardEvent(t, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+      );
+    }
+    const blurTarget = inner ?? trigger;
+    if (blurTarget instanceof HTMLElement) blurTarget.blur();
+  };
+  const clickOpt = async (opt: Element) => {
+    const txt = norm(opt.textContent);
+    opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    if (!sendsForm(opt)) (opt as HTMLElement).click?.();
+    await sleep(20);
+    return txt;
+  };
+
+  focusEl(inner ?? trigger);
+  // Try opening without mutating .value first so non-filtered/already-open options can be matched exactly.
+  let opts = visibleComboOptions(scopeContainer);
+  if (!opts.length) {
+    if (inner) {
+      emitKeys(inner, 'ArrowDown');
+      opts = visibleComboOptions(scopeContainer);
+      if (!opts.length) {
+        const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
+        clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        if (!sendsForm(clickTarget)) clickTarget.click?.();
+        opts = visibleComboOptions(scopeContainer);
+      }
+    } else {
+      const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
+      if (!sendsForm(clickTarget)) clickTarget.click?.();
+      emitKeys(trigger, 'ArrowDown');
+      opts = visibleComboOptions(scopeContainer);
+    }
+  }
+  if (!opts.length) opts = visibleComboOptions();
+
+  if (opts.length) {
+    const pick = pickOptionMatch(
+      opts.map((o) => norm(o.textContent)),
+      val
+    );
+    if ('index' in pick) return clickOpt(opts[pick.index]!);
+    if (pick.error.startsWith('Ambiguous') || !inner || f.ir.optionsComplete !== false) {
+      closeCombo();
+      throw new NoMatchError(pick.error);
+    }
+  }
+
+  if (inner) {
+    setNativeValue(inner, val);
+    if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
+    const waited = await waitForOptionList(val, scopeContainer);
+    if (waited.length) {
+      const pick = pickOptionMatch(
+        waited.map((o) => norm(o.textContent)),
+        val
+      );
+      if ('index' in pick) return clickOpt(waited[pick.index]!);
+      setNativeValue(inner, '');
+      closeCombo();
+      throw new NoMatchError(pick.error);
+    }
+    if (f.ir.options?.length) {
+      const pick = pickOptionMatch(f.ir.options, val);
+      setNativeValue(inner, '');
+      closeCombo();
+      throw new NoMatchError('error' in pick ? pick.error : `No option matches "${val}"`);
+    }
+    emitKeys(inner, 'Enter');
+    return;
+  }
+
+  const waited = await waitForOptionList(val, scopeContainer);
+  if (waited.length) {
+    const pick = pickOptionMatch(
+      waited.map((o) => norm(o.textContent)),
+      val
+    );
+    if ('index' in pick) return clickOpt(waited[pick.index]!);
+    closeCombo();
+    throw new NoMatchError(pick.error);
+  }
+  throw new NoMatchError(`No option matches "${val}"`);
+}
+
 const DRIVERS: Driver[] = [
   {
     id: 'math',
@@ -404,95 +497,17 @@ const DRIVERS: Driver[] = [
       return comboDisplayValue(f.el) || norm(f.el.textContent);
     },
     write: async (f, val) => {
-      const trigger = f.el;
-      const inner = (trigger.matches('input') ? trigger : trigger.querySelector('input')) as HTMLInputElement | null;
-      const scopeContainer = trigger.closest('.select__container, .ef-combo, .iti__country-container, [class*="combobox"]');
-      const closeCombo = () => {
-        for (const t of ['keydown', 'keyup'] as const) {
-          (inner ?? trigger).dispatchEvent(
-            new KeyboardEvent(t, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
-          );
+      // A multi-select takes each choice in turn ("Python; Rust"), then is checked against all of them.
+      if (f.ir.multi) {
+        const picked: string[] = [];
+        for (const item of val.split(/\s*[;\n]\s*/).map((s) => s.trim()).filter(Boolean)) {
+          const shown = await writeComboOne(f, item);
+          picked.push(typeof shown === 'string' ? shown : item);
+          await sleep(40);
         }
-        const blurTarget = inner ?? trigger;
-        if (blurTarget instanceof HTMLElement) blurTarget.blur();
-      };
-      const clickOpt = async (opt: Element) => {
-        const txt = norm(opt.textContent);
-        opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-        if (!sendsForm(opt)) (opt as HTMLElement).click?.();
-        await sleep(20);
-        return txt;
-      };
-
-      focusEl(inner ?? trigger);
-      // Try opening without mutating .value first so non-filtered/already-open options can be matched exactly.
-      let opts = visibleComboOptions(scopeContainer);
-      if (!opts.length) {
-        if (inner) {
-          emitKeys(inner, 'ArrowDown');
-          opts = visibleComboOptions(scopeContainer);
-          if (!opts.length) {
-            const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
-            clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-            if (!sendsForm(clickTarget)) clickTarget.click?.();
-            opts = visibleComboOptions(scopeContainer);
-          }
-        } else {
-          const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
-          if (!sendsForm(clickTarget)) clickTarget.click?.();
-          emitKeys(trigger, 'ArrowDown');
-          opts = visibleComboOptions(scopeContainer);
-        }
+        return picked.join(', ');
       }
-      if (!opts.length) opts = visibleComboOptions();
-
-      if (opts.length) {
-        const pick = pickOptionMatch(
-          opts.map((o) => norm(o.textContent)),
-          val
-        );
-        if ('index' in pick) return clickOpt(opts[pick.index]!);
-        if (pick.error.startsWith('Ambiguous') || !inner || f.ir.optionsComplete !== false) {
-          closeCombo();
-          throw new NoMatchError(pick.error);
-        }
-      }
-
-      if (inner) {
-        setNativeValue(inner, val);
-        if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
-        const waited = await waitForOptionList(val, scopeContainer);
-        if (waited.length) {
-          const pick = pickOptionMatch(
-            waited.map((o) => norm(o.textContent)),
-            val
-          );
-          if ('index' in pick) return clickOpt(waited[pick.index]!);
-          setNativeValue(inner, '');
-          closeCombo();
-          throw new NoMatchError(pick.error);
-        }
-        if (f.ir.options?.length) {
-          const pick = pickOptionMatch(f.ir.options, val);
-          setNativeValue(inner, '');
-          closeCombo();
-          throw new NoMatchError('error' in pick ? pick.error : `No option matches "${val}"`);
-        }
-        emitKeys(inner, 'Enter');
-        return;
-      }
-
-      const waited = await waitForOptionList(val, scopeContainer);
-      if (waited.length) {
-        const pick = pickOptionMatch(
-          waited.map((o) => norm(o.textContent)),
-          val
-        );
-        if ('index' in pick) return clickOpt(waited[pick.index]!);
-        closeCombo();
-        throw new NoMatchError(pick.error);
-      }
-      throw new NoMatchError(`No option matches "${val}"`);
+      return writeComboOne(f, val);
     },
   },
   {

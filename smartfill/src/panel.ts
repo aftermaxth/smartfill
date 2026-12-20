@@ -434,7 +434,7 @@ function hasNextButton(): boolean {
 function nextStepHint(): string {
   const ctas = currentScan?.frames.flatMap((f) => f.ctas) ?? [];
   if (hasNextButton()) return 'Check the page, then go to the next page. SmartFill picks up the next step by itself.';
-  if (ctas.some((c) => c.role === 'final')) return 'Check the page, then press Submit yourself.';
+  if (ctas.some((c) => c.role === 'final')) return 'Check the page, then submit it yourself when you are ready.';
   return 'Check the page before you submit.';
 }
 
@@ -1100,7 +1100,8 @@ function redactPersonal(text: string): string {
 function statusFor(r: Row): string {
   if (r.state === 'left') {
     if (r.f.kind === 'file') return 'user uploads this';
-    return r.out?.status === 'failed' ? `needs answer (last answer did not fit: ${r.out.reason ?? 'unknown'})` : 'needs answer';
+    // The reason can quote the answer that didn't fit ("No option matches 'Austin, TX'"): blank out contact details.
+    return r.out?.status === 'failed' ? `needs answer (last answer did not fit: ${redactPersonal(r.out.reason ?? 'unknown')})` : 'needs answer';
   }
   return r.state === 'ready' ? 'will fill from My info (not on the page yet)' : 'filled';
 }
@@ -1728,7 +1729,9 @@ async function init(): Promise<void> {
   });
   $('unlink-btn')?.addEventListener('click', async () => {
     await link?.unlink();
-    setStatus('Unlinked from your chat AI.', 'info');
+    // The chat AI's waiting answers go with the link: its calls were told so by the link.
+    if (review?.items.some((i) => i.source === 'chat')) expireReview("Unlinked, so the chat AI's suggested answers were dropped.");
+    else setStatus('Unlinked from your chat AI.', 'info');
   });
 
   // Look for questions automatically: page changes, tab switches, page loads.

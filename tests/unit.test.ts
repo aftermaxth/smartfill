@@ -552,4 +552,7 @@ test('"How did you hear about us? (LinkedIn, Company website)" asks for a source
   assert.equal(value(field('Where did you see this job? (LinkedIn, Company website, etc.)')), 'LinkedIn');
   assert.equal(value(field('LinkedIn profile')), 'https://linkedin.com/in/sam');
   assert.equal(value(field('Portfolio or personal website')), 'https://sam.test');
+  // More wordings (R2-20).
+  for (const q of ['Source', 'Recruiting channel', 'How did you discover this role?']) assert.equal(value(field(q)), 'LinkedIn', q);
+  for (const q of ['Homepage', 'Personal link']) assert.equal(value(field(q)), 'https://sam.test', q);
 });

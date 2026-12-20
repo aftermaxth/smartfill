@@ -356,6 +356,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/link/unpair') {
     token = null;
     pairedOrigin = null;
+    // Calls waiting on the panel will never be answered over this link now.
+    for (const [id, p] of pending) {
+      pending.delete(id);
+      takenBy.delete(id);
+      p.reject(new Error('The user unlinked SmartFill from this chat. Nothing more was filled.'));
+    }
     log('unpaired by the panel');
     return sendJson(res, 200, { ok: true }, origin);
   }

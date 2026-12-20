@@ -619,7 +619,22 @@ export function looksLikeTagInput(el: Element, labelText: string): boolean {
  * What a custom dropdown shows as its chosen value when its text box is empty
  * (react-select and friends clear the input and render the choice in a sibling).
  */
+/** A dropdown that keeps several choices as chips (react-select isMulti, aria-multiselectable). */
+export function isMultiCombo(el: Element): boolean {
+  if (el.closest('[aria-multiselectable="true"]')) return true;
+  const box = el.closest('.select__container, .select__control, [class*="react-select"]');
+  return Boolean(box?.querySelector('[class*="value-container--is-multi"], [class*="multi-value"]'));
+}
+
+const MULTI_LABEL_SEL = '[class*="multi-value__label"], [class*="multiValue__label"], [class*="multiValueLabel"]';
+
 export function comboDisplayValue(el: Element): string {
+  // Several chosen values (chips): all of them, in order.
+  const multiBox = el.closest('.select__container, .select__control, [class*="react-select"]');
+  if (multiBox) {
+    const chips = [...multiBox.querySelectorAll(MULTI_LABEL_SEL)].map((c) => norm(c.textContent)).filter(Boolean);
+    if (chips.length) return chips.join(', ');
+  }
   const SHOWN =
     '[class*="single-value"], [class*="singleValue"], [class*="selected-value"], [class*="selectedValue"], [class*="value-label"]';
   // Look a few levels up for the widget's "chosen value" element.
@@ -1144,7 +1159,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       prompt: prompt.slice(0, 600),
       options: cappedOptions,
       ...(optionsComplete === false ? { optionsComplete: false } : {}),
-      ...(isCheckboxGroup ? { multi: true } : {}),
+      ...(isCheckboxGroup || (kind === 'combo' && isMultiCombo(el)) ? { multi: true } : {}),
       ...(phoneCountry ? { phoneCountry } : {}),
       value: readInitialValue(el, kind, groupEls),
       required,

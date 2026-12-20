@@ -888,6 +888,45 @@ async function run() {
       const savedAnswers = await panel.evaluate(async () => (await chrome.storage.local.get('cfg')).cfg?.answers ?? []);
       assert.ok(!savedAnswers.some((a) => /overlap robot/i.test(a.question)), `not remembered: ${JSON.stringify(savedAnswers)}`);
 
+      // R2-10: a Greenhouse-style multi-select dropdown takes several choices; each becomes a chip and is checked.
+      await page.setContent(`<form onsubmit="event.preventDefault()">
+        <label id="ms-l" for="ms-in">Robot languages</label>
+        <div class="select__container"><div class="select__control" id="ms-ctl">
+          <div class="select__value-container select__value-container--is-multi" id="ms-vals"><input id="ms-in" role="combobox" aria-labelledby="ms-l" autocomplete="off"></div>
+        </div><div class="select__menu" id="ms-menu" hidden></div></div>
+      </form>
+      <script>
+        const opts = ['Python', 'C++', 'Rust', 'Go'];
+        const inp = document.getElementById('ms-in'), menu = document.getElementById('ms-menu'), vals = document.getElementById('ms-vals');
+        const add = (o) => {
+          const c = document.createElement('div'); c.className = 'select__multi-value';
+          const l = document.createElement('div'); l.className = 'select__multi-value__label'; l.textContent = o;
+          c.append(l); vals.insertBefore(c, inp); inp.value = ''; menu.hidden = true;
+        };
+        const open = () => {
+          menu.hidden = false; menu.replaceChildren();
+          for (const o of opts.filter((x) => x.toLowerCase().includes(inp.value.toLowerCase()))) {
+            const d = document.createElement('div'); d.className = 'select__option'; d.setAttribute('role', 'option'); d.textContent = o;
+            d.addEventListener('mousedown', (e) => { e.preventDefault(); add(o); });
+            menu.append(d);
+          }
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') open(); if (e.key === 'Escape') menu.hidden = true; });
+        inp.addEventListener('input', open);
+        document.getElementById('ms-ctl').addEventListener('mousedown', open);
+      </script>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Robot languages'), null, { timeout: 10000 });
+      const msQ = (await tool('smartfill_read_application')).questions.find((q) => q.question === 'Robot languages');
+      assert.match(msQ.type ?? '', /^multiple choice/, JSON.stringify(msQ));
+      const msCall = tool('smartfill_fill_answers', { answers: [{ id: msQ.id, answer: 'Python; Rust' }], remember: false });
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      const msRes = await msCall;
+      assert.equal(msRes.results.find((r) => r.id === msQ.id)?.result, 'filled', JSON.stringify(msRes.results));
+      assert.deepEqual(await page.locator('.select__multi-value__label').allTextContents(), ['Python', 'Rust']);
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;

@@ -89,7 +89,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     label: 'Website or portfolio',
     group: 'Contact',
     input: 'url',
-    match: 'website|portfolio|personal (site|url)|github|\\bblog\\b',
+    match: 'website|portfolio|personal (site|url|link|page)|homepage|github|\\bblog\\b',
     excludeMatch: SOURCE_QUESTION,
   },
   { key: 'currentCompany', label: 'Current company', group: 'Work', match: 'current (company|employer)|company name|^employer' },
@@ -134,7 +134,9 @@ export const PROFILE_FIELDS: ProfileField[] = [
     key: 'hearAbout',
     label: 'How you usually hear about jobs',
     group: 'Common questions',
-    match: 'how did you (hear|find|learn)|where did you (hear|find|see|learn)|come across|referral source|application source|recruiting source|how you heard',
+    match:
+      'how did you (hear|find|learn|discover)|where did you (hear|find|see|learn|discover)|come across|referral source|application source|' +
+      'recruiting (source|channel)|how you heard|(job|candidate|lead) source|^\\s*source\\s*$',
     excludeMatch: 'referred by an? (employee|current)|open source|employee referral name',
     placeholder: 'e.g. LinkedIn',
   },
