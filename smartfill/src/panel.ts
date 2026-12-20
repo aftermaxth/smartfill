@@ -43,6 +43,7 @@ const aiDrafts = new Set<string>();
 const aiTried = new Set<string>();
 let lastOutcomes: Record<string, FillOutcome> = {};
 let linkStatus: LinkStatus = 'off';
+const IN_POPUP = document.body.classList.contains('popup');
 let link: ChatLink | null = null;
 
 /**
@@ -58,14 +59,46 @@ interface ReviewItem {
   value: string;
   original: string;
   notes?: boolean;
+  /** Save this answer for next time once it is filled (set per proposal, never borrowed from another one). */
+  remember?: boolean;
+  /** Who proposed it, and in which call: a newer proposal for the same question replaces it. */
+  source?: ReviewSource;
+  token?: number;
 }
 interface ReviewDecision {
   status: 'approved' | 'declined' | 'expired';
   edited: Set<string>;
   skipped: Set<string>;
+  /** Questions whose answer from this call was replaced by a newer proposal before the user decided. */
+  replaced?: Set<string>;
 }
-let review: { source: ReviewSource; items: ReviewItem[]; remember: boolean; waiters: ((d: ReviewDecision) => void)[] } | null =
-  null;
+/** One call waiting on the review: the questions it proposed answers for, and whether it sent notes. */
+interface ReviewWaiter {
+  token: number;
+  ids: string[];
+  notes: boolean;
+  resolve: (d: ReviewDecision) => void;
+}
+let review: { source: ReviewSource; items: ReviewItem[]; remember: boolean; waiters: ReviewWaiter[] } | null = null;
+let stageSeq = Date.now(); // never equal to a token in a review restored from an earlier panel
+
+/** Tell every waiting call how its proposals went. */
+function settleWaiters(
+  r: NonNullable<typeof review>,
+  status: ReviewDecision['status'],
+  edited = new Set<string>(),
+  skipped = new Set<string>()
+): void {
+  for (const w of r.waiters) {
+    const replaced = new Set(
+      w.ids.filter((id) => {
+        const it = r.items.find((i) => i.fieldId === id);
+        return it !== undefined && it.token !== undefined && it.token !== w.token;
+      })
+    );
+    w.resolve({ status, edited, skipped, replaced });
+  }
+}
 /** The hero asks for first-use consent before anything goes to Gemini. */
 let consentAsk = false;
 
@@ -250,6 +283,10 @@ new MutationObserver(scheduleFocusCheck).observe(document.body, {
 
 const ACTION_IDS = ['scan', 'go'];
 let busyCount = 0;
+/** A rescan that was due while the panel was busy, and how to run it. */
+let rescanMissed = false;
+let rescanAgain: (() => void) | null = null;
+
 async function withBusy<T>(sourceId: string, label: string, fn: () => Promise<T>): Promise<T> {
   busyCount++;
   for (const id of ACTION_IDS) {
@@ -268,6 +305,11 @@ async function withBusy<T>(sourceId: string, label: string, fn: () => Promise<T>
         if (el) el.disabled = false;
       }
       renderFields();
+      // A tab switch or page change while busy: look again now, so the panel never acts on a tab left behind.
+      if (rescanMissed) {
+        rescanMissed = false;
+        rescanAgain?.();
+      }
     }
   }
 }
@@ -725,7 +767,7 @@ function expireReview(reason: string): void {
   const r = review;
   review = null;
   saveReviewState();
-  for (const w of r.waiters) w({ status: 'expired', edited: new Set(), skipped: new Set() });
+  settleWaiters(r, 'expired');
   setStatus(reason, 'info');
 }
 
@@ -757,7 +799,17 @@ async function scan(tabId?: number): Promise<void> {
           aiTried.delete(prev.id);
         }
       }
-      if (review) review.items = review.items.filter((i) => !i.fieldId || sig.get(i.fieldId) === i.signature);
+      if (review) {
+        review.items = review.items.filter((i) => !i.fieldId || sig.get(i.fieldId) === i.signature);
+        // A call whose questions all went away hears so now, not when its wait runs out.
+        const left = new Set(review.items.flatMap((i) => (i.fieldId ? [i.fieldId] : [])));
+        const hasNotes = review.items.some((i) => i.notes);
+        review.waiters = review.waiters.filter((w) => {
+          const alive = w.ids.some((id) => left.has(id)) || (w.notes && hasNotes);
+          if (!alive) w.resolve({ status: 'expired', edited: new Set(), skipped: new Set() });
+          return alive;
+        });
+      }
       if (review && !review.items.length) expireReview('The questions changed, so the suggested answers were dropped.');
     }
     currentScan = res;
@@ -832,17 +884,23 @@ function saveAnswers(pairs: [string, string][]): void {
 
 function stageReview(source: ReviewSource, items: ReviewItem[], remember: boolean): Promise<ReviewDecision> {
   return new Promise((resolve) => {
+    const token = ++stageSeq;
     if (!review) review = { source, items: [], remember, waiters: [] };
     else {
       review.source = source;
       review.remember = review.remember || remember;
     }
-    for (const it of items) {
+    const ids: string[] = [];
+    for (const raw of items) {
+      const it: ReviewItem = { ...raw, source, token, remember: raw.notes ? undefined : remember };
       const i = review.items.findIndex((x) => (it.notes ? x.notes : x.fieldId === it.fieldId));
+      // A small-AI draft never replaces an answer the chat AI or a pasted reply is already waiting on.
+      if (i >= 0 && source === 'ai' && review.items[i]!.source && review.items[i]!.source !== 'ai') continue;
+      if (it.fieldId) ids.push(it.fieldId);
       if (i >= 0) review.items[i] = it;
       else review.items.push(it);
     }
-    review.waiters.push(resolve);
+    review.waiters.push({ token, ids, notes: items.some((i) => i.notes), resolve });
     saveReviewState();
     consentAsk = false;
     if (!$('view-info')?.hidden) setStatus(`${SOURCE_NAME[source]} suggested answers. Go back to the application to check them.`, 'info');
@@ -875,7 +933,7 @@ async function approveReview(): Promise<void> {
     delete lastOutcomes[id];
     aiDrafts.add(id);
     toFill++;
-    if (r.remember) toSave.push([id, it.title, v]);
+    if (it.remember ?? r.remember) toSave.push([id, it.title, v]);
   }
   // Cleared notes mean "skip", never "erase the notes already saved".
   const notesItem = r.items.find((i) => i.notes);
@@ -893,7 +951,7 @@ async function approveReview(): Promise<void> {
   // Remember only answers that really went in: a date or number the page rejected must not come back next time.
   const verified = toSave.filter(([id]) => lastOutcomes[id]?.status === 'verified');
   if (verified.length) saveAnswers(verified.map(([, q, v]) => [q, v]));
-  for (const w of r.waiters) w({ status: 'approved', edited, skipped });
+  settleWaiters(r, 'approved', edited, skipped);
   // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
   if (r.source === 'chat' && !r.waiters.length) {
     const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
@@ -909,7 +967,14 @@ function discardReview(): void {
   for (const it of r.items) if (it.fieldId) aiTried.add(it.fieldId);
   renderFields();
   setStatus('Discarded. Nothing was filled.', 'info');
-  for (const w of r.waiters) w({ status: 'declined', edited: new Set(), skipped: new Set() });
+  settleWaiters(r, 'declined');
+  // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
+  if (r.source === 'chat' && !r.waiters.length) {
+    lateChatResults = [
+      ...lateChatResults,
+      ...r.items.flatMap((i) => (i.fieldId ? [{ id: i.fieldId, result: 'skipped by the user' }] : [])),
+    ];
+  }
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
@@ -1170,7 +1235,9 @@ function chatResults(ids: string[], decision: ReviewDecision): Record<string, st
     const o = lastOutcomes[id];
     return {
       id,
-      result: decision.skipped.has(id)
+      result: decision.replaced?.has(id)
+        ? 'replaced by a newer answer before the user decided (that one is reported by its own call)'
+        : decision.skipped.has(id)
         ? 'skipped by the user'
         : o?.status === 'verified'
           ? decision.edited.has(id)
@@ -1184,7 +1251,8 @@ function chatResults(ids: string[], decision: ReviewDecision): Record<string, st
 }
 
 async function linkFill(args: Record<string, unknown>): Promise<unknown> {
-  if (!currentScan) await scan();
+  // Check the answers against the page in front of the user now, not a scan of a tab they have left.
+  await scan();
   const { accepted, results } = checkAnswers(args.answers);
   if (!accepted.length) return { status: 'nothing to review', results, ...(await pageView({ text: false })) };
   setStatus('Your chat AI suggested answers. Check them above, then fill.', 'info');
@@ -1194,7 +1262,14 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
   if (!decision) {
     // Still waiting: when the user decides, the outcome is reported on the chat AI's next call.
     void staged.then((d) => {
-      if (d.status === 'approved') lateChatResults = [...lateChatResults, ...chatResults(ids, d)];
+      const late =
+        d.status === 'approved'
+          ? chatResults(ids, d)
+          : ids.map((id) => ({
+              id,
+              result: d.status === 'declined' ? 'skipped by the user' : 'dropped: the page changed before the user approved',
+            }));
+      lateChatResults = [...lateChatResults, ...late];
     });
     return {
       status: 'waiting for the user',
@@ -1203,12 +1278,12 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
       note: 'The user can still approve these in the SmartFill panel. Do not send them again: the next read reports how they went.',
     };
   }
+  if (decision.status === 'expired') {
+    // The user moved to another page or tab: what is in front of them now is not this application step.
+    return { status: 'dropped: the page or tab changed before the user approved', results, note: 'Read the application again.' };
+  }
   if (decision.status !== 'approved') {
-    return {
-      status: decision.status === 'declined' ? 'declined by the user' : 'dropped: the page changed before the user approved',
-      results,
-      ...(await pageView({ text: false })),
-    };
+    return { status: 'declined by the user', results, ...(await pageView({ text: false })) };
   }
   return { status: 'reviewed by the user', results: [...results, ...chatResults(ids, decision)], ...(await pageView({ text: false })), submitted: false };
 }
@@ -1228,8 +1303,8 @@ const NEXT_WAIT_MS = 6000;
  * does not need another read.
  */
 async function linkNext(): Promise<unknown> {
+  await scan(); // the tab in front of the user now
   const tabId = currentScan?.tabId;
-  if (!currentScan) await scan();
   const before = pageKey();
   const r = await nextPageTab(tabId);
   if (!r.ok) return { result: `refused: ${r.reason}` };
@@ -1264,7 +1339,12 @@ async function linkContext(args: Record<string, unknown>): Promise<unknown> {
   );
   if (!decision) return { status: 'waiting for the user', note: 'The user can still approve the notes in the SmartFill panel.' };
   return {
-    status: decision.status === 'approved' ? 'saved' : 'declined by the user',
+    status:
+      decision.status === 'approved'
+        ? 'saved'
+        : decision.status === 'declined'
+          ? 'declined by the user'
+          : 'dropped: the page changed before the user approved',
     used_by_small_ai: Boolean(aiKey && cfg.aiConsentAt),
   };
 }
@@ -1455,7 +1535,9 @@ function syncAdvanced(): void {
         ? 'Linked to your chat AI for this browser session.'
         : linkStatus === 'needs-pairing'
           ? 'Your chat AI is running but not linked. Ask it to fill the application to get a code.'
-          : 'Not running. Add the SmartFill link to your chat AI to use it (see chat-link/README.md).';
+          : IN_POPUP
+            ? 'The chat AI link runs in the side panel. Open SmartFill in the side panel to use it.'
+            : 'Not running. Add the SmartFill link to your chat AI to use it (see chat-link/README.md).';
   }
   const unlink = $<HTMLButtonElement>('unlink-btn');
   if (unlink) unlink.hidden = linkStatus !== 'linked';
@@ -1616,8 +1698,9 @@ async function init(): Promise<void> {
     true
   );
 
-  // The chat link: pairing by one-time code, then requests from the chat AI.
-  link = startChatLink(
+  // The chat link: pairing by one-time code, then requests from the chat AI. Only the side panel runs it: a popup
+  // would compete with it for the chat AI's requests and drop them when it closes.
+  if (!IN_POPUP) link = startChatLink(
     { read_application: linkRead, fill_answers: linkFill, set_context: linkContext, next_page: linkNext },
     (s) => {
       const was = linkStatus;
@@ -1655,8 +1738,10 @@ async function init(): Promise<void> {
     rescanTimer = window.setTimeout(() => {
       rescanTimer = null;
       if (busyCount === 0) scan();
+      else rescanMissed = true;
     }, delay);
   };
+  rescanAgain = () => rescanSoon(50);
   chrome.runtime.onMessage.addListener((msg, sender) => {
     // Only SmartFill's own content scripts report page changes.
     if (sender.id !== chrome.runtime.id || !sender.tab) return;

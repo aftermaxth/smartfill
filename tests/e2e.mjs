@@ -867,6 +867,27 @@ async function run() {
       assert.ok(!/TRAP/.test(hiddenText), `no hidden text reaches the chat AI: ${hiddenText}`);
       assert.match(hiddenView.untrusted_page_text, /Visible posting text/);
 
+      // R2-13: two calls answer the same question. The newer answer is the one filled, the older call hears it was
+      // replaced, and "remember" is not borrowed from the older call.
+      await page.setContent(`<form onsubmit="event.preventDefault()"><label for="ov">Overlap robot name</label><input id="ov"></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Overlap robot name'), null, { timeout: 10000 });
+      const ovQ = (await tool('smartfill_read_application')).questions.find((q) => q.question === 'Overlap robot name');
+      const reviewHas = (v) =>
+        panel.waitForFunction((x) => [...document.querySelectorAll('#review input, #review textarea')].some((e) => e.value === x), v, { timeout: 10000 });
+      const ov1 = tool('smartfill_fill_answers', { answers: [{ id: ovQ.id, answer: 'Foo' }], remember: true });
+      await reviewHas('Foo');
+      const ov2 = tool('smartfill_fill_answers', { answers: [{ id: ovQ.id, answer: 'Bar' }], remember: false });
+      await reviewHas('Bar');
+      await panel.locator('#go').click();
+      const [r1, r2] = await Promise.all([ov1, ov2]);
+      assert.match(r1.results.find((r) => r.id === ovQ.id).result, /^replaced by a newer answer/, JSON.stringify(r1));
+      assert.equal(r2.results.find((r) => r.id === ovQ.id).result, 'filled', JSON.stringify(r2));
+      assert.equal(await page.locator('#ov').inputValue(), 'Bar');
+      const savedAnswers = await panel.evaluate(async () => (await chrome.storage.local.get('cfg')).cfg?.answers ?? []);
+      assert.ok(!savedAnswers.some((a) => /overlap robot/i.test(a.question)), `not remembered: ${JSON.stringify(savedAnswers)}`);
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;
