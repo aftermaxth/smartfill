@@ -18,7 +18,7 @@ import {
   tokenize,
   valuesEquivalent,
 } from '../smartfill/src/shared.ts';
-import { containsWord } from '../smartfill/src/drivers.ts';
+import { containsWord, pickOptionMatch } from '../smartfill/src/drivers.ts';
 import { effectiveConfig } from '../smartfill/src/profile.ts';
 import type { Config, FieldIR, SiteMemoryMap } from '../smartfill/src/types.ts';
 
@@ -298,4 +298,28 @@ test('beta checks: button wording, step formats, secret labels in four languages
   for (const t of ['Haben Sie ein Portfolio?', 'Ein Satz über Ihre Motivation', 'Experience with Swift', 'Routing preference',
     'Scorecard number', 'Network routing protocols (BGP/OSPF)', 'One-time relocation stipend preference', 'Sin experiencia previa'])
     assert.equal(PROTECTED_RE.test(t), false, t);
+});
+
+test('B3 pickOptionMatch: exact > unique word-bounded start > unique whole word > ambiguous error', () => {
+  assert.deepEqual(
+    pickOptionMatch(['Yes, I am 16 or older', 'Yes', 'No'], 'Yes'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['Not applicable', 'No, I do not require sponsorship', 'Yes'], 'No'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['San Francisco, CA', 'Hoboken, NJ, United States'], 'Hoboken, NJ'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['Yes, via referral', 'No, thank you'], 'referral'),
+    { index: 0 }
+  );
+  const ambig = pickOptionMatch(['Yes, as a direct employee', 'Yes, as a contractor', 'No'], 'Yes');
+  assert.ok('error' in ambig && /Ambiguous/i.test(ambig.error));
+  assert.ok('error' in ambig && ambig.error.includes('Yes, as a direct employee') && ambig.error.includes('Yes, as a contractor'));
+  const none = pickOptionMatch(['Remote', 'Hybrid'], 'Onsite');
+  assert.ok('error' in none && /No option matches/i.test(none.error) && none.error.includes('Remote'));
 });

@@ -273,6 +273,41 @@ async function run() {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'f-keep', 'Focus restored after B2 scan');
     assert.equal(await page.locator('[role="listbox"]').count(), 0, 'Probed listbox closed cleanly');
 
+    // B3 proof assertions: exact > unique word-bounded start > ambiguous failure with candidates
+    await page.goto(`${origin}/eightfold-style.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => (document.querySelector('#go')?.textContent || '').startsWith('Fill '), null, { timeout: 10000 });
+    await panel.locator('#go').click();
+    await panel.waitForFunction(() => /VERIFIED \(\d+\)/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+    assert.equal(await page.locator('#ef-sponsor').inputValue(), 'No, I do not require sponsorship', 'B3 word-bounded start picks No option over Not applicable');
+    assert.equal(await page.locator('#ef-age16').inputValue(), 'Yes', 'B3 exact match picks Yes over Yes, I am 16 or older');
+    // Ambiguous "Yes" on ef-prior via smartfill-apply must fail with candidate options and keep input empty
+    const efPriorField = efFields.find((f) => /previously worked/i.test(f.label));
+    assert.ok(efPriorField, 'ef-prior field found');
+    const ambigApply = await sw.evaluate(
+      async ({ targetUrl, rawFieldId }) => {
+        const tabs = await chrome.tabs.query({});
+        const tab = tabs.find((t) => t.url === targetUrl);
+        return chrome.tabs.sendMessage(tab.id, {
+          type: 'smartfill-apply',
+          payload: {
+            items: [{ fieldId: rawFieldId, value: 'Yes', source: 'rule', confidence: 1 }],
+            overwrite: true,
+            dryRun: false,
+          },
+        });
+      },
+      { targetUrl: `${origin}/eightfold-style.html`, rawFieldId: efPriorField.id }
+    );
+    const priorRes = ambigApply.outcomes.find((o) => o.id === efPriorField.id);
+    assert.equal(priorRes?.status, 'failed', 'Ambiguous match must fail');
+    assert.ok(
+      priorRes?.reason?.includes('Yes, as a direct employee') && priorRes?.reason?.includes('Yes, as a contractor or vendor'),
+      `Ambiguous reason must list candidates, got: ${priorRes?.reason}`
+    );
+    assert.equal(await page.locator('#ef-prior').inputValue(), '', 'Ambiguous match must leave field empty');
+
     if (process.env.PREFILL_VERBOSE === '1') {
       for (const s of summary) {
         console.log(`\n--- ${s.fixture} (${s.outText.trim()}) ---`);
