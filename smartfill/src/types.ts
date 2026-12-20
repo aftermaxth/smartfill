@@ -116,6 +116,8 @@ export interface ScanSnapshot {
   modalTitle?: string;
   fields: FieldIR[];
   ctas: CtaState[];
+  /** Whether SmartFill's Next would press a button on this frame now, and which one (same check as pressing). */
+  next?: { ok: boolean; text?: string; reason?: string };
 }
 
 export interface ApplyRequest {

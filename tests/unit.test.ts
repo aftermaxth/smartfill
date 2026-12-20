@@ -11,6 +11,7 @@ import {
   PROTECTED_RE,
   ctaRole,
   looksLikeEarlierStep,
+  looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
   norm,
@@ -526,4 +527,13 @@ test('B5 missingProfileFields finds unpopulated My info fields while skipping pr
     missingProfileFields(leftQs).map((f) => f.key),
     ['phone', 'linkedin']
   );
+});
+
+test('looksLikeFinalHeading: last-page headings, not stepper words or ordinary sections', () => {
+  for (const h of ['Review & Finalize', 'Confirm and submit', 'Review your application', 'Review', 'Final review', 'Review and Submit', 'Revisar y enviar']) {
+    assert.equal(looksLikeFinalHeading(h), true, h);
+  }
+  for (const h of ['Personal information', 'Review the job description below', 'Work experience', 'Reviews', 'Education']) {
+    assert.equal(looksLikeFinalHeading(h), false, h);
+  }
 });

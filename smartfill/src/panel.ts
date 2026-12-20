@@ -383,7 +383,9 @@ function renderHeader(): void {
 
 /** A clear Next / Continue button SmartFill may press (never a final Submit). */
 function hasNextButton(): boolean {
-  return (currentScan?.frames.flatMap((f) => f.ctas) ?? []).some((c) => c.role === 'next' && !c.disabled);
+  // The page itself decides (same check as pressing): never a last step, a form-sending button that may be the
+  // final one, or a Next that is unclear.
+  return (currentScan?.frames ?? []).some((f) => f.next?.ok);
 }
 
 /** What the page wants next, from the buttons SmartFill can see. */
@@ -489,7 +491,10 @@ function renderHero(rows: Row[]): void {
     return;
   }
   if (!rows.length) {
-    line('No questions on this page yet. When the form appears, SmartFill will notice.');
+    if (hasNextButton()) {
+      line('No questions on this step. ', nextStepHint());
+      showButton('Next page', 'next');
+    } else line('No questions on this page yet. When the form appears, SmartFill will notice.');
     return;
   }
   if (ready > 0) {
@@ -501,16 +506,19 @@ function renderHero(rows: Row[]): void {
       rest > 0 ? ` ${rest} more for you after that.` : ''
     );
     showButton(`Fill ${plural(ready, 'answer')}`, 'fill');
+    if (hasNextButton()) showSecond('Next page', 'next');
     return;
   }
   if (gaps > 0) {
     line(b(plural(gaps, 'question')), gaps === 1 ? " your info doesn't cover. AI can draft it for you to check." : " your info doesn't cover. AI can draft them for you to check.");
     showButton(`Draft ${gaps} with AI`, 'fill');
+    if (hasNextButton()) showSecond('Next page', 'next');
     return;
   }
   if (profileIsEmpty(cfg) && left > 0) {
     line('Found ', b(plural(rows.length, 'question')), '. Add your info once, and SmartFill answers the usual ones on every application.');
     showButton('Add my info', 'info');
+    if (hasNextButton()) showSecond('Next page', 'next');
     return;
   }
   const todo = left + yours;

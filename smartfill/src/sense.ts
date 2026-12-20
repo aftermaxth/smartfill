@@ -272,7 +272,10 @@ function labelParts(el: Element, skipOwnLabel = false): { human: string[]; machi
   const bits: string[] = [];
   const root = el.getRootNode() as Document | ShadowRoot;
   if (!skipOwnLabel && el.id && 'querySelector' in root) {
-    const lbl = root.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const lbl =
+      root.querySelector(`label[for="${CSS.escape(el.id)}"]`) ??
+      // A light-DOM <label slot=...> shown through the shadow root's <slot>.
+      (root instanceof ShadowRoot ? root.host.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
     if (lbl) bits.push((lbl as HTMLElement).innerText || lbl.textContent || '');
   }
   const wrap = skipOwnLabel ? null : el.closest('label');
@@ -303,6 +306,38 @@ function labelParts(el: Element, skipOwnLabel = false): { human: string[]; machi
   for (const b of bits.map((x) => norm(x))) if (b && !human.includes(b)) human.push(b);
   const machine = [el.getAttribute('name') ?? '', el.id ?? ''].map((x) => norm(x)).filter((x) => x && !human.includes(x));
   return { human, machine };
+}
+
+/**
+ * Words only the eye sees around a field: image alt text and CSS ::before / ::after content in its labels, and a
+ * short caption in a box that holds only this field. Used only to spot a secret field, never sent anywhere.
+ */
+function secretHints(el: Element, anchor: Element): string {
+  const out: string[] = [];
+  const boxes: Element[] = [];
+  const root = el.getRootNode() as Document | ShadowRoot;
+  if (el.id) {
+    const sel = `label[for="${CSS.escape(el.id)}"]`;
+    const l = root.querySelector?.(sel) ?? (root instanceof ShadowRoot ? root.host.querySelector(sel) : null);
+    if (l) boxes.push(l);
+  }
+  const own = el.closest('label');
+  if (own) boxes.push(own);
+  const box = anchor.parentElement;
+  if (box && !box.matches('form, body, html') && countControls(box, PROXY_CONTROL_SEL) <= 1) {
+    boxes.push(box);
+    out.push(cleanNodeText(box, el, 120));
+  }
+  for (const b of boxes) {
+    for (const n of [b, ...b.querySelectorAll('*')].slice(0, 12)) {
+      if (n instanceof HTMLImageElement) out.push(n.alt);
+      for (const pseudo of ['::before', '::after']) {
+        const c = getComputedStyle(n, pseudo).content;
+        if (c && c !== 'none' && c !== 'normal') out.push(c.replace(/^["']|["']$/g, ''));
+      }
+    }
+  }
+  return out.join(' ');
 }
 
 function explicitLabel(el: Element): string {
@@ -789,6 +824,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     phoneCountryEl?: Element;
     options?: string[];
     optionsComplete?: boolean;
+    /** The hidden <input> a visible wrapper stands in for: its label, type and autocomplete still count. */
+    hiddenInput?: HTMLInputElement | HTMLTextAreaElement;
   }[] = [];
 
   for (const el of rawNodes) {
@@ -947,6 +984,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
             anchor: wrap,
             kind: hasMathHint ? 'math' : 'input',
             rect: wrap.getBoundingClientRect(),
+            hiddenInput: el,
           });
         }
       }
@@ -964,11 +1002,16 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
   // Pass 2: build semantic FieldIR descriptors
   const fields: SensedField[] = pending.map((item, idx) => {
-    const { el, anchor, kind, rect, groupEls, phoneCountryEl, options, optionsComplete: probedComplete } = item;
+    const { el, anchor, kind, rect, groupEls, phoneCountryEl, options, optionsComplete: probedComplete, hiddenInput } = item;
     const { prefix, suffix } = spatialAffixes(anchor, rect);
     // Radio/checkbox groups: the question is the legend/group label, not the first option's label.
     const isGroup = Boolean(groupEls && groupEls.length > 1);
     let parts = labelParts(el, isGroup);
+    // A wrapper standing in for a hidden input is labelled by that input (<label for>, aria-label, name).
+    if (hiddenInput) {
+      const own = labelParts(hiddenInput, isGroup);
+      parts = { human: own.human.length ? own.human : parts.human, machine: [...own.machine, ...parts.machine] };
+    }
     if (!parts.human.length && anchor !== el) parts = labelParts(anchor, isGroup);
     const isCheckboxGroup = Boolean(
       groupEls &&
@@ -1000,11 +1043,14 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       if (near) human = [near];
     }
     const label = [...human, ...parts.machine].join(' | ') || `${kind}_${idx + 1}`;
-    const typeAttr = (el as HTMLInputElement).type ?? '';
-    const autoAttr = el.getAttribute('autocomplete') ?? '';
+    const typeAttr = (hiddenInput as HTMLInputElement | undefined)?.type ?? (el as HTMLInputElement).type ?? '';
+    const autoAttr = [el, hiddenInput].map((x) => x?.getAttribute('autocomplete') ?? '').join(' ');
+    // A wrapper around a hidden secret input is a secret too: the words inside the wrapper ("Password") count.
+    const wrapText = hiddenInput ? norm(anchor.textContent).slice(0, 200) : '';
     const isProt =
       typeAttr === 'password' ||
-      PROTECTED_RE.test(cleanText(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt}`));
+      PROTECTED_RE.test(cleanText(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt} ${wrapText}`)) ||
+      PROTECTED_RE.test(cleanText(secretHints(hiddenInput ?? el, anchor)));
     const required =
       (el as HTMLInputElement).required ||
       el.getAttribute('aria-required') === 'true' ||

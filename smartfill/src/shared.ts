@@ -171,6 +171,21 @@ export function looksLikeEarlierStep(pageText: string): boolean {
   return steps.length > 0 && steps.every(([n, total]) => n >= 1 && n < total) && !FINAL_STEP_WORDS_RE.test(pageText);
 }
 
+/**
+ * A page heading that names the last page of an application: "Review & Finalize", "Confirm and submit",
+ * "Review your application", a bare "Review". Only headings are checked, never page text, because a stepper
+ * that lists every step ("1. Info  2. Experience  3. Review & Submit") is on every page.
+ */
+const FINAL_HEADING_RE = new RegExp(
+  String.raw`^\s*(final )?review\s*$|review (and|&) (finali[sz]e|submit|confirm|send|apply)|confirm (and|&) (submit|finish|finali[sz]e|send|apply)` +
+    String.raw`|review (your|the|my) (application|submission|answers)|finish (your|the) application|finali[sz]e (your|the)? ?application` +
+    String.raw`|revisar y enviar|r(é|e)viser et (envoyer|soumettre)|pr(ü|u)fen und (absenden|senden)`,
+  'iu'
+);
+export function looksLikeFinalHeading(text: string): boolean {
+  return FINAL_HEADING_RE.test(norm(text));
+}
+
 /** The last page of a multi-step form, where even a Continue may submit: "Step 3 of 3", "4 / 4", "Final step". */
 export function looksLikeLastStep(pageText: string): boolean {
   if (FINAL_STEP_WORDS_RE.test(pageText)) return true;

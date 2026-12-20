@@ -766,6 +766,32 @@ async function run() {
       const startDate = zw.questions.find((q) => q.question === 'Robot fair date');
       const badDate = await tool('smartfill_fill_answers', { answers: [{ id: startDate.id, answer: '2027-02-30' }] });
       assert.match(badDate.results[0].result, /^refused: must be a real date/);
+      // Round 2 (R2-02, R2-03): secret fields whose label is hidden from the usual places stay locked.
+      await page.setContent(`<style>.pw-cap::before { content: "Password"; } .ssn-cap::after { content: "SSN"; }
+          .gone { display: none; }</style>
+        <form onsubmit="event.preventDefault()">
+          <div class="q" style="width:300px;height:40px"><label for="hp">Password</label><input id="hp" type="password" class="gone"></div>
+          <div class="q" style="width:300px;height:40px"><label for="hs">SSN</label><input id="hs" type="text" class="gone"></div>
+          <div><label class="pw-cap" for="cb"></label><input id="cb" name="field_cb"></div>
+          <div><span class="ssn-cap"></span><input id="ca" name="field_ca"></div>
+          <div><label for="ia"><img alt="Password" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></label><input id="ia" name="field_ia"></div>
+          <div><span>SSN</span><input id="am" name="field_am" aria-label="Employee nickname"></div>
+          <div id="host"><label slot="lbl" for="sl">Password</label></div>
+          <div><label for="zz">Favorite robot</label><input id="zz"></div>
+        </form>`);
+      await page.evaluate(() => {
+        const host = document.getElementById('host');
+        const sr = host.attachShadow({ mode: 'open' });
+        sr.innerHTML = '<slot name="lbl"></slot><input id="sl" name="field_sl">';
+      });
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite robot'), null, { timeout: 10000 });
+      const tricks = await tool('smartfill_read_application', { all: true });
+      const shown = JSON.stringify(tricks.questions);
+      assert.deepEqual(tricks.questions.map((q) => q.question), ['Favorite robot'], `only the real question is listed: ${shown}`);
+      assert.equal(tricks.secret_field_count, 7, `every hidden-label secret is locked: ${shown}`);
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;
@@ -819,6 +845,57 @@ async function run() {
       assert.deepEqual(await hits(), ['next']);
       // German Next.
       assert.match(await nextOn(`<p>Schritt 2 von 4</p><button type="button" onclick="__hit.push('weiter')">Weiter</button>`, 'Notiz'), /^pressed "Weiter"/);
+
+      // Round 2 (R2-01): the same label on a form-sending button and a plain one: the plain one is pressed.
+      const panelOffersNext = () =>
+        panel.evaluate(() => ['go', 'second'].some((id) => {
+          const el = document.getElementById(id);
+          return Boolean(el && !el.hidden && el.textContent === 'Next page');
+        }));
+      assert.match(
+        await nextOn(`<p>Step 1 of 3</p><button type="submit" onclick="__hit.push('sub')">Continue</button>
+          <button type="button" onclick="__hit.push('plain')">Continue</button>`, 'Twin note'),
+        /^pressed "Continue"/
+      );
+      assert.deepEqual(await hits(), ['plain']);
+      assert.equal(await page.evaluate(() => window.__submitted), 0, 'the twin that sends the form is not pressed');
+      // ...a Next link beside the form's own (implicit submit) button: unclear, so nothing is pressed.
+      assert.match(
+        await nextOn(`<p>Step 1 of 3</p><a href="#next" onclick="event.preventDefault(); __hit.push('link')">Next</a>
+          <button onclick="__hit.push('implicit')">Next</button>`, 'Link note'),
+        /^refused: There is a "Next" link/
+      );
+      assert.deepEqual(await hits(), []);
+      assert.equal(await page.evaluate(() => window.__submitted), 0);
+      // ...two copies that both send the form: unclear too.
+      assert.match(
+        await nextOn(`<p>Step 1 of 3</p><button type="submit">Next</button><button type="submit">Next</button>`, 'Double note'),
+        /^refused: More than one "Next" button sends the form/
+      );
+      // R2-08 / R2-18: a page headed "Review & Finalize" or "Confirm and submit" is the last page, even with a
+      // plain Continue, and the panel doesn't offer "Next page" there.
+      for (const heading of ['Review &amp; Finalize', 'Confirm and submit', 'Review your application']) {
+        assert.match(
+          await nextOn(`<h2>${heading}</h2><button type="button" onclick="__hit.push('cont')">Continue</button>`, `Final page note ${heading.length}`),
+          /^refused: This is the last step/,
+          heading
+        );
+        assert.deepEqual(await hits(), [], heading);
+        assert.equal(await panelOffersNext(), false, `no Next page on "${heading}"`);
+      }
+      // A stepper that lists "Review & Submit" as a later step doesn't make step 1 the last page.
+      assert.match(
+        await nextOn(`<ol><li aria-current="step"><h3>Info</h3></li><li><h3>Review &amp; Submit</h3></li></ol>
+          <p>Step 1 of 2</p><button type="button" onclick="__hit.push('next')">Next</button>`, 'Stepper first note'),
+        /^pressed "Next"/
+      );
+      // R2-17: a step with questions still left offers "Next page" beside the main button.
+      await page.setContent(`<form onsubmit="event.preventDefault()"><label for="q1">Open step note</label><input id="q1">
+        <p>Step 1 of 3</p><button type="button">Next</button></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Open step note'), null, { timeout: 10000 });
+      assert.equal(await panelOffersNext(), true, 'Next page is offered while a question is still open');
       // A button that opens an edit or review screen is not the next step (seen on a real careers site).
       assert.match(
         await nextOn(`<button type="button" onclick="__hit.push('review')">Review my information</button>`, 'Review note'),

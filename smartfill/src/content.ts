@@ -1,6 +1,6 @@
 import { applyDriver } from './drivers.ts';
 import { inspectDom, sensePage, type SenseResult } from './sense.ts';
-import { cleanText, looksLikeEarlierStep, looksLikeLastStep } from './shared.ts';
+import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
 
@@ -114,13 +114,20 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       .join(',')}|${snap.ctas.map((c) => `${c.text}:${c.disabled ? 0 : 1}`).join(',')}`;
   }
 
+  /** What the panel gets for this frame: the sensed page plus whether Next would press a button now. */
+  function snapshotOf(sensed: SenseResult): ScanSnapshot {
+    const choice = chooseNext(sensed);
+    const next = choice.ok ? { ok: true, text: choice.text } : { ok: false, reason: choice.reason };
+    return { ...sensed.snapshot, pageId, next };
+  }
+
   function doScan(): ScanSnapshot {
     lastSense = sensePage();
     lastFingerprint = fingerprint(lastSense.snapshot);
     for (const f of lastSense.fields) {
       if (f.ir.protected) setOutline(f.anchor, '2px solid #f5c400');
     }
-    return { ...lastSense.snapshot, pageId };
+    return snapshotOf(lastSense);
   }
 
   async function doApply(req: ApplyRequest): Promise<{
@@ -238,7 +245,7 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
 
       const fresh = sensePage();
       lastSense = fresh;
-      const snap = { ...fresh.snapshot, pageId };
+      const snap = snapshotOf(fresh);
       lastFingerprint = fingerprint(snap);
       return { outcomes, snapshot: snap };
     } finally {
@@ -324,8 +331,37 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
    * Go to the next page of the form: press its one clear Next / Continue button. Never a final button
    * (Submit, Apply, Finish...), never on the last step, never when it's unclear which button moves on.
    */
-  function pressNext(): { ok: boolean; clicked?: string; reason?: string } {
-    const sensed = sensePage();
+  /** Shown on screen: laid out and not hidden by CSS. */
+  function onScreen(el: Element): boolean {
+    if (!el.getClientRects().length) return false;
+    const cv = (el as unknown as { checkVisibility?: (o: object) => boolean }).checkVisibility;
+    return cv ? cv.call(el, { checkOpacity: true, checkVisibilityCSS: true }) : getComputedStyle(el).visibility !== 'hidden';
+  }
+
+  /** A visible page heading that names the last page ("Review & Finalize"), outside any stepper or nav list. */
+  function headingSaysFinal(): boolean {
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, legend, [role="heading"]')) {
+      if (el.closest('li, nav, [role="tablist"], [role="navigation"], [aria-current]')) continue;
+      if (!onScreen(el)) continue;
+      if (looksLikeFinalHeading(el.textContent ?? '')) return true;
+    }
+    return false;
+  }
+
+  /** Visible links (not buttons) that read as Next: another way forward the button scan doesn't list. */
+  function nextLinks(): Element[] {
+    return [...document.querySelectorAll('a[href]')].filter(
+      (a) => !a.matches('[role="button"]') && ctaRole(a.textContent ?? '') === 'next' && onScreen(a)
+    );
+  }
+
+  type NextChoice = { ok: true; el: HTMLElement; text: string; sendsForm: boolean } | { ok: false; reason: string };
+
+  /**
+   * Which button SmartFill's Next would press, without pressing it. The panel shows "Next page" only when this
+   * says yes, so the button it offers and the one it presses never disagree.
+   */
+  function chooseNext(sensed: SenseResult): NextChoice {
     const buttons = sensed.snapshot.ctas.map((c, i) => ({ c, el: sensed.ctaEls[i] as HTMLElement }));
     const nexts = buttons.filter((b) => b.c.role === 'next' && !b.c.disabled);
     const kinds = new Set(nexts.map((b) => b.c.text.toLowerCase()));
@@ -340,12 +376,19 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     if (kinds.size > 1) return { ok: false, reason: `More than one way forward (${[...kinds].join(', ')}). The user picks.` };
     const pageText = visiblePageText(4000);
     const stepper = stepperPosition();
-    if (stepper === 'last' || looksLikeLastStep(pageText)) {
+    if (stepper === 'last' || looksLikeLastStep(pageText) || headingSaysFinal()) {
       return { ok: false, reason: 'This is the last step of the form. The user submits it.' };
     }
-    const { c, el } = nexts[0]!;
+    // The same label twice (a top bar and a footer, a script button next to the form's submit button): take one
+    // that doesn't send the form. If every copy sends it, it's unclear which one is the step's own Next.
+    const plain = nexts.filter((b) => !submitsForm(b.el));
+    if (nexts.length > 1 && !plain.length) {
+      return { ok: false, reason: `More than one "${nexts[0]!.c.text}" button sends the form. The user picks.` };
+    }
+    const { c, el } = plain[0] ?? nexts[0]!;
     // A button that sends its <form> could be the final submit whatever its label says ("Continue" on a review
-    // page). Press it only when the page itself says this is an earlier step ("Step 1 of 3").
+    // page). Press it only when the page itself says this is an earlier step ("Step 1 of 3"), and only when it is
+    // the one way forward: a Next link beside it means the form's submit button may not be the step's Next.
     const sendsForm = submitsForm(el);
     if (sendsForm && !(stepper === 'earlier' || (stepper === null && looksLikeEarlierStep(pageText)))) {
       return {
@@ -353,13 +396,22 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
         reason: `The "${c.text}" button sends the form, and nothing on the page shows this isn't the last step. The user presses it.`,
       };
     }
+    if (sendsForm && nextLinks().length) {
+      return { ok: false, reason: `There is a "${c.text}" link and a "${c.text}" button that sends the form. The user picks.` };
+    }
+    return { ok: true, el, text: c.text, sendsForm };
+  }
+
+  function pressNext(): { ok: boolean; clicked?: string; reason?: string } {
+    const choice = chooseNext(sensePage());
+    if (!choice.ok) return { ok: false, reason: choice.reason };
     // Only a Next that sends this step (on a page that says it's an earlier step) may get past the submit guard.
     // A plain button that sends the form from a script is still stopped.
     window.addEventListener('submit', blockSubmit, true);
-    guardUntil = sendsForm ? 0 : performance.now() + 2000;
-    el.scrollIntoView({ block: 'center' });
-    el.click();
-    return { ok: true, clicked: c.text };
+    guardUntil = choice.sendsForm ? 0 : performance.now() + 2000;
+    choice.el.scrollIntoView({ block: 'center' });
+    choice.el.click();
+    return { ok: true, clicked: choice.text };
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
