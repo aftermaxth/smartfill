@@ -948,7 +948,7 @@ async function askAi(): Promise<void> {
   try {
     assertFreeTierModel(cfg.ai?.model);
     setStatus(`Asking AI about ${plural(targets.length, 'question')}...`, 'busy');
-    const matches = await resolveWithAi(targets, { ...cfg.ai!, apiKey: aiKey, enabled: true }, aiNotes());
+    const matches = await resolveWithAi(targets, { ...cfg.ai!, apiKey: aiKey, enabled: true }, aiNotes(), redactPersonal);
     for (const f of targets) aiTried.add(f.id);
     setLog(`AI suggested ${matches.length} value(s): ${matches.map((m) => `${m.fieldId} => ${m.value}`).join('; ')}`);
     if (!matches.length) {
@@ -986,16 +986,49 @@ async function fillAll(): Promise<void> {
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}\b/g;
 const CONTACT_KEYS = ['fullName', 'firstName', 'lastName', 'email', 'phone', 'city', 'linkedin', 'website'];
+/** Details that may be split over several page elements ("Sa<span>m Ri</span>vera"): matched across line breaks. */
+const SPLITTABLE_KEYS = new Set(['fullName', 'firstName', 'lastName', 'email', 'linkedin', 'website']);
+
+let redactCache: { key: string; res: RegExp[] } | null = null;
+/** One pattern per contact detail, longest first, so a LinkedIn URL is blanked whole before the name inside it. */
+function contactPatterns(): RegExp[] {
+  const p = cfg.profile ?? {};
+  const key = CONTACT_KEYS.map((k) => p[k] ?? '').join('\u0000');
+  if (redactCache?.key === key) return redactCache.res;
+  const vals: { v: string; split: boolean }[] = [];
+  for (const k of CONTACT_KEYS) {
+    const raw = (k === 'fullName' && !p.fullName ? `${p.firstName ?? ''} ${p.lastName ?? ''}` : p[k] ?? '').trim();
+    if (raw.length < 3) continue;
+    vals.push({ v: raw, split: SPLITTABLE_KEYS.has(k) });
+    // A web address also shows up without https:// or www. ("samrivera.example", "linkedin.com/in/sam").
+    if (k === 'linkedin' || k === 'website') {
+      const bare = raw.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
+      if (bare.length >= 3 && bare !== raw) vals.push({ v: bare, split: true });
+    }
+    // The phone number as digits with any separators, even split over lines ("555-019\n-2834").
+    if (k === 'phone') {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length >= 7) vals.push({ v: digits, split: false });
+    }
+  }
+  vals.sort((a, b) => b.v.length - a.v.length);
+  const res = vals.map(({ v, split }) => {
+    const body = /^\d+$/.test(v)
+      ? [...v].join('\\D{0,3}')
+      : split
+        ? [...v.replace(/\s+/g, '')].map(escapeRe).join('\\s*')
+        : escapeRe(v);
+    return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, 'giu');
+  });
+  redactCache = { key, res };
+  return res;
+}
 
 /** Page text can show the user's own details (a review step, a "signed in as" bar): blank them out. */
 function redactPersonal(text: string): string {
-  let t = text.replace(EMAIL_RE, '[email]').replace(PHONE_RE, '[phone]');
-  for (const k of CONTACT_KEYS) {
-    const v = (cfg.profile?.[k] ?? '').trim();
-    if (v.length < 3) continue;
-    t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(v)}(?![\\p{L}\\p{N}])`, 'giu'), '[you]');
-  }
-  return t;
+  let t = text;
+  for (const re of contactPatterns()) t = t.replace(re, '[you]');
+  return t.replace(EMAIL_RE, '[email]').replace(PHONE_RE, '[phone]');
 }
 
 /** What the chat AI is told about a question's state. "ready" means planned, not on the page yet. */
@@ -1022,7 +1055,7 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
   if (r.state === 'left') {
     const ctx = redactPersonal(cleanText(r.f.prompt, 300));
     if (ctx && ctx !== q.question && !String(q.question).includes(ctx)) q.context = ctx;
-    const opts = r.f.options?.filter(Boolean).map((o) => cleanText(o, 300));
+    const opts = r.f.options?.filter(Boolean).map((o) => redactPersonal(cleanText(o, 300)));
     if (opts?.length) q.options = opts.slice(0, 200);
     if (r.f.optionsComplete === false) q.options_complete = false;
     if (r.f.multi) q.type = 'multiple choice (answer with options separated by ";")';

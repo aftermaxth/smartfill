@@ -360,7 +360,9 @@ export function geminiEndpoint(custom?: string): string {
 export async function resolveWithAi(
   fields: FieldIR[],
   ai: AiConfig,
-  notes = ''
+  notes = '',
+  /** Blanks out the user's contact details in page text (the page may show them back). */
+  redact: (s: string) => string = (s) => s
 ): Promise<(FillPlanItem & { reason?: string })[]> {
   if (!ai.enabled || !ai.apiKey) return [];
   const model = assertFreeTierModel(ai.model);
@@ -369,11 +371,11 @@ export async function resolveWithAi(
   const safeFields = eligible.map((f) => ({
     id: f.id,
     kind: f.kind,
-    label: cleanText(f.label, 600),
-    prompt: cleanText(f.prompt, 600),
-    prefix: cleanText(f.prefix, 120),
-    suffix: cleanText(f.suffix, 120),
-    options: f.options?.map((o) => cleanText(o)),
+    label: redact(cleanText(f.label, 600)),
+    prompt: redact(cleanText(f.prompt, 600)),
+    prefix: redact(cleanText(f.prefix, 120)),
+    suffix: redact(cleanText(f.suffix, 120)),
+    options: f.options?.map((o) => redact(cleanText(o))),
   }));
   if (!safeFields.length) return [];
 

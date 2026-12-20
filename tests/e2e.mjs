@@ -792,6 +792,23 @@ async function run() {
       assert.deepEqual(tricks.questions.map((q) => q.question), ['Favorite robot'], `only the real question is listed: ${shown}`);
       assert.equal(tricks.secret_field_count, 7, `every hidden-label secret is locked: ${shown}`);
 
+      // R2-07: the user's own details never reach the chat AI: not in dropdown options, not split over elements,
+      // not as a web address without https://.
+      await page.setContent(`<h1>Review your details</h1>
+        <p>Signed in as A<span>da Love</span>lace, phone 555-123<span>-4567</span>, profile linkedin.com/in/ada</p>
+        <form onsubmit="event.preventDefault()"><label for="pick">Preferred contact robot</label>
+          <select id="pick"><option value="">Pick...</option><option>ada@example.com</option>
+          <option>Ada Lovelace - 555-123-4567</option><option>https://linkedin.com/in/ada</option><option>Rover</option></select></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Preferred contact robot'), null, { timeout: 10000 });
+      const pii = await tool('smartfill_read_application', { posting: true });
+      const piiText = JSON.stringify(pii);
+      for (const leak of [/ada@example/i, /lovelace/i, /123.{0,3}4567/, /linkedin\.com\/in\/ada/i, /\bA\s*da\b/]) {
+        assert.ok(!leak.test(piiText), `no ${leak} in what the chat AI reads: ${piiText}`);
+      }
+      assert.ok(pii.questions[0].options.includes('Rover'), 'other options are kept');
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;
