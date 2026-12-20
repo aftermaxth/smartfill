@@ -809,6 +809,41 @@ async function run() {
       }
       assert.ok(pii.questions[0].options.includes('Rover'), 'other options are kept');
 
+      // R2-10: a tag box is only "filled" when every item became a chip. One box keeps 2 chips at most; another
+      // makes chips on a comma instead of Enter.
+      await page.setContent(`<form onsubmit="event.preventDefault()">
+        <label for="capped">Robot skills (press Enter after each)</label><div class="tags"><input id="capped"></div>
+        <label for="comma">Robot tools (press Enter after each)</label><div class="tags"><input id="comma"></div>
+      </form>
+      <script>
+        const chip = (inp) => { const c = document.createElement('span'); c.className = 'chip'; c.textContent = inp.value.trim(); inp.before(c); inp.value = ''; };
+        const capped = document.getElementById('capped');
+        capped.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || !capped.value.trim()) return;
+          if (capped.parentElement.querySelectorAll('.chip').length >= 2) { capped.value = ''; return; }
+          chip(capped);
+        });
+        const comma = document.getElementById('comma');
+        comma.addEventListener('keydown', (e) => { if (e.key === ',' && comma.value.trim()) chip(comma); });
+      </script>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Robot tools'), null, { timeout: 10000 });
+      const tagQs = (await tool('smartfill_read_application')).questions;
+      const cappedQ = tagQs.find((q) => q.question.startsWith('Robot skills'));
+      const commaQ = tagQs.find((q) => q.question.startsWith('Robot tools'));
+      const tagCall = tool('smartfill_fill_answers', {
+        answers: [{ id: cappedQ.id, answer: 'Python, ROS, C++' }, { id: commaQ.id, answer: 'Lidar; Gazebo' }],
+        remember: false,
+      });
+      await panel.waitForFunction(() => /^Fill these 2 answers$|^Fill 2/.test(document.querySelector('#go')?.textContent || ''), null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      const tagRes = await tagCall;
+      const resultOf = (id) => tagRes.results.find((r) => r.id === id)?.result;
+      assert.match(resultOf(cappedQ.id), /^failed/, `2 of 3 chips is not filled: ${JSON.stringify(tagRes.results)}`);
+      assert.equal(resultOf(commaQ.id), 'filled', JSON.stringify(tagRes.results));
+      assert.deepEqual(await page.locator('#comma').evaluate((i) => [...i.parentElement.querySelectorAll('.chip')].map((c) => c.textContent)), ['Lidar', 'Gazebo']);
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;

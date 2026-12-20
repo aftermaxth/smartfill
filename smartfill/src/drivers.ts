@@ -730,25 +730,48 @@ const DRIVERS: Driver[] = [
     read: (f) => {
       const inp = f.el as HTMLInputElement;
       const chips = tagChips(inp);
-      return chips.length ? chips.join(', ') : norm(inp.value);
+      const typed = norm(inp.value);
+      if (!chips.length) return typed;
+      // Text still sitting in the box was not made into a chip: it must not read as filled.
+      return typed ? `${chips.join(', ')} (+ typed: ${typed})` : chips.join(', ');
     },
     write: async (f, val) => {
       const inp = f.el as HTMLInputElement;
-      const items = val.split(/\s*[,;\n]\s*/).map((s) => s.trim()).filter(Boolean);
-      const before = tagChips(inp).length;
+      const before = tagChips(inp);
+      const seen = new Set(before.map((c) => c.toLowerCase()));
+      const items: string[] = [];
+      for (const raw of val.split(/\s*[,;\n]\s*/)) {
+        const item = raw.trim();
+        if (item && !seen.has(item.toLowerCase())) {
+          seen.add(item.toLowerCase());
+          items.push(item);
+        }
+      }
+      let commitKey = 'Enter'; // a script-made Enter never submits a form
       for (const [i, item] of items.entries()) {
         focusEl(inp);
         setNativeValue(inp, item);
-        emitKeys(inp, 'Enter'); // a script-made Enter never submits a form
+        emitKeys(inp, commitKey);
         await sleep(30);
-        if (i === 0 && tagChips(inp).length === before) {
-          // Enter didn't make a chip: it's an ordinary text box after all.
-          setNativeValue(inp, val);
-          inp.dispatchEvent(new Event('blur', { bubbles: true }));
-          return;
+        if (i === 0 && tagChips(inp).length === before.length) {
+          // Some boxes make a chip on a comma instead.
+          emitKeys(inp, ',');
+          await sleep(30);
+          if (tagChips(inp).length > before.length) commitKey = ',';
+          else {
+            // Neither made a chip: it's an ordinary text box after all.
+            setNativeValue(inp, val);
+            inp.dispatchEvent(new Event('blur', { bubbles: true }));
+            await sleep(120);
+            return;
+          }
         }
       }
-      return tagChips(inp).join(', ');
+      // Let the site's own checks run (limits, duplicates, validation on blur), then compare the chips with
+      // what was asked for: the old chips plus every new item. Never with the chips themselves.
+      inp.dispatchEvent(new Event('blur', { bubbles: true }));
+      await sleep(150);
+      return [...before, ...items].join(', ');
     },
   },
   {
