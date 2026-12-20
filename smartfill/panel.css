@@ -584,3 +584,10 @@ fieldset.box > .help { margin-bottom: 6px; }
 .log:focus-visible { outline: 2px solid var(--white); outline-offset: -3px; }
 /* Keep focused controls clear of the sticky title bar. */
 html { scroll-padding-top: 32px; scroll-padding-bottom: 32px; }
+
+/* My info still holds the sample person: shown on real sites, where it is not used. */
+.sample-warn { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px; margin: 0 0 8px; background: var(--face); box-shadow: var(--groove); border-left: 4px solid var(--warn); }
+.sample-warn .help { color: var(--text); }
+/* A text-sized button inside a sentence ("Open My info"). */
+.link-btn { font: inherit; color: var(--info); background: none; border: 0; padding: 0; min-height: 24px; text-decoration: underline; cursor: pointer; }
+.link-btn:focus-visible { outline: 1px dotted var(--text); outline-offset: 1px; }

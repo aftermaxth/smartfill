@@ -1,3 +1,4 @@
+import { dialCodeForCountry } from './profile.ts';
 import { expandTemplate, memoryKey, norm, tokenize } from './shared.ts';
 import type {
   Config,
@@ -10,9 +11,28 @@ import type {
 interface CompiledRule {
   rule: Rule;
   re: RegExp | null; // null when the user's regex is invalid
+  excludeRe: RegExp | null;
   tokens: Set<string>;
   unitTokens: Set<string> | null;
 }
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const SHORT_MONTHS: Record<string, number> = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+const DEGREE_GROUPS: RegExp[] = [
+  /\b(associate|a\.?s\.?|a\.?a\.?)\b/i,
+  /\b(bachelor(?:'s)?|b\.?s\.?|b\.?a\.?|b\.?eng\.?|undergraduate)\b/i,
+  /\b(master(?:'s)?|m\.?s\.?|m\.?a\.?|m\.?eng\.?|mba)\b/i,
+  /\b(doctor(?:ate)?|ph\.?d\.?|d\.?phil\.?)\b/i,
+];
 
 /** Sort by priority and compile regexes/tokens once per plan instead of once per field. */
 function compileRules(rules: Rule[] = []): CompiledRule[] {
@@ -25,9 +45,18 @@ function compileRules(rules: Rule[] = []): CompiledRule[] {
       } catch {
         re = null;
       }
+      let excludeRe: RegExp | null = null;
+      if (rule.excludeMatch) {
+        try {
+          excludeRe = new RegExp(rule.excludeMatch, 'i');
+        } catch {
+          excludeRe = null;
+        }
+      }
       return {
         rule,
         re,
+        excludeRe,
         tokens: tokenize(String(rule.match ?? '').replace(/[\\^$.*+?()[\]{}|]/g, ' ')),
         unitTokens: rule.unit ? tokenize(rule.unit) : null,
       };
@@ -52,6 +81,30 @@ function meaningful(tokens: Set<string>): Set<string> {
   return out;
 }
 
+function canonicalizeAnswerQuestion(s: string): string {
+  return norm(s)
+    .toLowerCase()
+    .replace(/\b(at|for|with|to join)\s+[a-z0-9][a-z0-9\s.&'-]{1,40}\??$/i, '')
+    .replace(/\binterested in (working|interning|joining)\b/g, 'want work')
+    .replace(/\bwould you like to work\b/g, 'want work')
+    .replace(/\bjoining\b/g, 'want work')
+    .replace(/\byears of age or older\b/g, 'or older')
+    .replace(/\byears old or older\b/g, 'or older')
+    .replace(/\bat least (\d+)\b/g, '$1')
+    .replace(/\b(in the past|ever|previously|before)\b/g, 'previously')
+    .replace(/\b(screening|check)\b/g, 'check')
+    .replace(/\b(authorised|eligible|permitted|allowed)\b/g, 'authorized');
+}
+
+const ANSWER_INTENT_WORDS = new Set(['why', 'previously', 'willing', 'older']);
+
+function answerTokens(raw: string): Set<string> {
+  const base = tokenize(canonicalizeAnswerQuestion(raw));
+  const out = meaningful(base);
+  for (const w of ANSWER_INTENT_WORDS) if (base.has(w)) out.add(w);
+  return out;
+}
+
 function fuzzyScore(allRuleTokens: Set<string>, allFieldTokens: Set<string>): number {
   const ruleTokens = meaningful(allRuleTokens);
   const fieldTokens = meaningful(allFieldTokens);
@@ -60,6 +113,170 @@ function fuzzyScore(allRuleTokens: Set<string>, allFieldTokens: Set<string>): nu
   for (const t of ruleTokens) if (fieldTokens.has(t)) hits++;
   const ratio = hits / ruleTokens.size;
   return ratio >= 0.65 && hits >= 1 ? 0.55 + ratio * 0.25 : 0;
+}
+
+function answerFuzzyScore(ruleMatchRaw: string, fieldText: string): number {
+  const ruleTokens = answerTokens(ruleMatchRaw.replace(/\\(.)/g, '$1'));
+  const fieldTokens = answerTokens(fieldText);
+  if (ruleTokens.size === 0) return 0;
+  let hits = 0;
+  for (const t of ruleTokens) if (fieldTokens.has(t)) hits++;
+  const ratio = hits / ruleTokens.size;
+  return ratio >= 0.65 && hits >= 1 ? 0.62 + ratio * 0.22 : 0;
+}
+
+function parseIsoUtc(iso?: string): number | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso.trim())) return null;
+  const [y, m, d] = iso.trim().split('-').map(Number);
+  return Date.UTC(y!, m! - 1, d!);
+}
+
+function parseSingleDateToken(raw: string, fallbackYear: number): { ts: number; hasYear: boolean } | null {
+  const s = norm(raw);
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) return { ts: Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])), hasYear: true };
+
+  m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(s);
+  if (m) {
+    const mon = Number(m[1]);
+    const day = Number(m[2]);
+    let yr = m[3] ? Number(m[3]) : fallbackYear;
+    if (yr < 100) yr += 2000;
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+      return { ts: Date.UTC(yr, mon - 1, day), hasYear: Boolean(m[3]) };
+    }
+  }
+
+  m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:,?\s*(\d{4}))?$/i.exec(s);
+  if (m) {
+    const mon = SHORT_MONTHS[m[1]!.toLowerCase()];
+    const day = Number(m[2]);
+    const yr = m[3] ? Number(m[3]) : fallbackYear;
+    if (mon && day >= 1 && day <= 31) {
+      return { ts: Date.UTC(yr, mon - 1, day), hasYear: Boolean(m[3]) };
+    }
+  }
+  return null;
+}
+
+function parseDateRangeOption(opt: string, fallbackYear: number): { start: number; end: number } | null {
+  const cleaned = norm(opt).replace(/\(.*?\)/g, '').trim();
+  const sep = /\s+(?:-|–|—|to|through)\s+|(?<=\d)\s*[-–—]\s*(?=\d)/i;
+  const parts = cleaned.split(sep).map((p) => p.trim()).filter(Boolean);
+  if (parts.length !== 2) return null;
+  const s = parseSingleDateToken(parts[0]!, fallbackYear);
+  const e = parseSingleDateToken(parts[1]!, fallbackYear);
+  if (!s || !e) return null;
+  let endTs = e.ts;
+  if (endTs < s.ts && !e.hasYear) {
+    const dt = new Date(endTs);
+    endTs = Date.UTC(dt.getUTCFullYear() + 1, dt.getUTCMonth(), dt.getUTCDate());
+  }
+  return { start: s.ts, end: endTs };
+}
+
+function resolveAvailabilityWindow(
+  field: FieldIR,
+  fullHaystack: string,
+  profile?: Record<string, string>
+): string | null {
+  if (!field.options || field.options.length < 2) return null;
+  if (!['choice', 'select', 'combo'].includes(field.kind)) return null;
+  if (!/\b(availab|window|cohort|session|term|internship|dates?|schedule)\b/i.test(fullHaystack)) return null;
+  const availStart = parseIsoUtc(profile?.startDate);
+  const availEnd = parseIsoUtc(profile?.endDate);
+  if (availStart === null && availEnd === null) return null;
+
+  const refYear = new Date((availStart ?? availEnd)!).getUTCFullYear();
+  const parsed = field.options.map((opt) => ({ opt, range: parseDateRangeOption(opt, refYear) }));
+  const validCount = parsed.filter((p) => p.range !== null).length;
+  if (validCount < 2) return null;
+
+  const fits = parsed
+    .filter(
+      (p) =>
+        p.range &&
+        (availStart === null || p.range.start >= availStart) &&
+        (availEnd === null || p.range.end <= availEnd)
+    )
+    .map((p) => p.opt);
+
+  if (fits.length === 0 || fits.length >= validCount) return null;
+  if (fits.length === 1) return fits[0]!;
+  return field.multi ? fits.join(', ') : null;
+}
+
+function adaptRuleValue(
+  rule: Rule,
+  rawValue: string,
+  field: FieldIR,
+  haystack: string,
+  fullHaystack: string,
+  profile?: Record<string, string>
+): string {
+  let value = rawValue;
+
+  if (rule.key === 'sponsorship' && /\bwithout\b[\w\s,]{0,24}\bsponsor/i.test(fullHaystack)) {
+    if (/^no$/i.test(value.trim())) value = 'Yes';
+    else if (/^yes$/i.test(value.trim())) value = 'No';
+  }
+
+  if (rule.key === 'phone' && field.phoneCountry && !/^\+/.test(value.trim())) {
+    const dial = norm(profile?.phoneCountryCode || dialCodeForCountry(profile?.country));
+    if (/^\+\d{1,3}$/.test(dial)) {
+      const escapedDial = dial.replace('+', '\\+');
+      if (!new RegExp(`(^|\\D)${escapedDial}(\\D|$)`).test(field.phoneCountry)) {
+        value = `${dial} ${value.trim()}`;
+      }
+    }
+  }
+
+  if (rule.key === 'phoneCountryCode' && field.options?.length) {
+    const country = norm(profile?.country);
+    const dial = norm(profile?.phoneCountryCode || dialCodeForCountry(country));
+    const hasCountryAndDial = field.options.some((o) => /[a-z]{3,}/i.test(o) && /\+\d+/.test(o));
+    const hasPureDial = field.options.some((o) => /^\+\d+/.test(norm(o)));
+    if (hasCountryAndDial && country) value = country;
+    else if (hasPureDial && dial) value = dial;
+    else if (country) value = country;
+  }
+
+  if (rule.key === 'degree' && field.options?.length) {
+    const low = value.trim().toLowerCase();
+    const direct = field.options.some((o) => o.trim().toLowerCase() === low);
+    if (!direct) {
+      const grp = DEGREE_GROUPS.find((re) => re.test(value));
+      if (grp) {
+        const hit = field.options.find((o) => grp.test(o));
+        if (hit) value = hit;
+      }
+    }
+  }
+
+  if (rule.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) && field.kind !== 'select') {
+    const [year, monStr] = value.trim().split('-');
+    const monthName = MONTHS[Number(monStr) - 1] ?? '';
+    const isMonthField =
+      /\bmonth\b/i.test(haystack) ||
+      Boolean(field.options?.some((o) => /^january$/i.test(o.trim())));
+    const isYearField = /\byear\b/i.test(haystack) || /^\s*yyyy\s*$/i.test(field.label);
+    if (isMonthField && monthName) {
+      if (field.options?.length) {
+        const match =
+          field.options.find((o) => o.trim().toLowerCase() === monthName.toLowerCase()) ??
+          field.options.find((o) => o.trim().toLowerCase().startsWith(monthName.slice(0, 3).toLowerCase())) ??
+          field.options.find((o) => Number(o.trim()) === Number(monStr));
+        if (match) value = match;
+        else value = monthName;
+      } else {
+        value = monthName;
+      }
+    } else if (isYearField && year) {
+      value = year;
+    }
+  }
+
+  return value;
 }
 
 export function resolveField(
@@ -87,30 +304,66 @@ export function resolveField(
   const haystack = norm(`${field.prefix} ${field.label} ${field.suffix}`);
   const fullHaystack = norm(`${haystack} ${field.prompt}`);
 
-  for (const [targetText, conf] of [
-    [haystack, 0.92],
-    [fullHaystack, 0.8],
-  ] as const) {
-    for (const cr of compiled) {
-      if (!cr.re || !unitOk(cr, unitHave)) continue;
-      if (!cr.re.test(targetText)) continue;
-      const value = expandTemplate(cr.rule.value, config.vars ?? {});
-      if (!value) continue;
-      return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf };
+  const isYesNoQuestion =
+    Boolean(field.options?.length) &&
+    field.options!.every((o) => /^(yes|no)\b/i.test(norm(o)));
+
+  const tryRules = (minPriority: number, maxPriority: number): FillPlanItem | null => {
+    for (const [targetText, conf] of [
+      [haystack, 0.92],
+      [fullHaystack, 0.8],
+    ] as const) {
+      for (const cr of compiled) {
+        const p = cr.rule.priority ?? 0;
+        if (p < minPriority || p > maxPriority) continue;
+        if (!cr.re || !unitOk(cr, unitHave)) continue;
+        if (cr.excludeRe && cr.excludeRe.test(fullHaystack)) continue;
+        if (!cr.re.test(targetText)) continue;
+        const expanded = expandTemplate(cr.rule.value, config.vars ?? {});
+        if (!expanded) continue;
+        const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
+        if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(value))) continue;
+        return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf };
+      }
     }
+    return null;
+  };
+
+  // Hand-written rules and saved answers run first.
+  const explicitOrAnswer = tryRules(-0.99, Infinity);
+  if (explicitOrAnswer) return explicitOrAnswer;
+
+  // Date-range availability window matching (using saved startDate/endDate).
+  const availMatch = resolveAvailabilityWindow(field, fullHaystack, config.profile);
+  if (availMatch) {
+    return { fieldId: field.id, value: availMatch, type: 'choice', source: 'rule', confidence: 0.9 };
   }
 
-  // Fuzzy token fallback for adaptive matching when labels vary slightly
+  // General profile rules.
+  const profileHit = tryRules(-Infinity, -1);
+  if (profileHit) return profileHit;
+
+  // Fuzzy token fallback (prioritizing reworded saved answers before generic rules).
   const fieldTokens = tokenize(`${field.label} ${field.prefix} ${field.suffix}`);
   let best: { rule: Rule; score: number } | null = null;
   for (const cr of compiled) {
     if (!unitOk(cr, unitHave)) continue;
-    const score = fuzzyScore(cr.tokens, fieldTokens);
-    if (score > (best?.score ?? 0)) best = { rule: cr.rule, score };
+    if (cr.excludeRe && cr.excludeRe.test(fullHaystack)) continue;
+    const score =
+      cr.rule.key === '__answer__'
+        ? answerFuzzyScore(cr.rule.match, `${field.label} ${field.prefix} ${field.suffix}`)
+        : fuzzyScore(cr.tokens, fieldTokens);
+    if (score <= (best?.score ?? 0)) continue;
+    const expanded = expandTemplate(cr.rule.value, config.vars ?? {});
+    if (!expanded) continue;
+    const adapted = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
+    if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(adapted))) continue;
+    best = { rule: cr.rule, score };
   }
   if (best) {
-    const value = expandTemplate(best.rule.value, config.vars ?? {});
-    if (value) {
+    const expanded = expandTemplate(best.rule.value, config.vars ?? {});
+    if (expanded) {
+      const value = adaptRuleValue(best.rule, expanded, field, haystack, fullHaystack, config.profile);
       return {
         fieldId: field.id,
         value,

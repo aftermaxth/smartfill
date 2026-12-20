@@ -1,5 +1,5 @@
-import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, queryAllDeep, tagChips, type SensedField } from './sense.ts';
-import { norm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
+import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, noteDriverWrite, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
 /** Clicks for filling only: never the page's own Submit / Apply / Next button, whatever a value says. */
@@ -106,37 +106,61 @@ function focusEl(el: Element): void {
   if (el instanceof HTMLElement) el.focus({ preventScroll: true });
 }
 
-function waitForOptions(want: string, timeoutMs = 700): Promise<Element | null> {
-  const match = (): Element | null => {
-    const opts = queryAllDeep(
-      '[role="option"], [role="menuitem"], [class*="option"], [data-option]'
-    ).filter(isBoxVisible);
-    const w = norm(want).toLowerCase();
-    return (
-      opts.find((o) => norm(o.textContent).toLowerCase() === w) ??
-      opts.find((o) => norm(o.textContent).toLowerCase().includes(w)) ??
-      null
+const COMBO_OPT_SEL = '[role="option"], [role="menuitem"], [data-option], .select__option';
+
+function visibleComboOptions(scopeRoot?: Element | null): Element[] {
+  const raw = (
+    scopeRoot
+      ? [...scopeRoot.querySelectorAll(COMBO_OPT_SEL)]
+      : queryAllDeep(COMBO_OPT_SEL)
+  ).filter(isBoxVisible);
+  const leaf = raw.filter((o) => !raw.some((other) => other !== o && o.contains(other)));
+  if (leaf.length) return leaf;
+  const fb = (
+    scopeRoot
+      ? [...scopeRoot.querySelectorAll('[class*="option"]')]
+      : queryAllDeep('[class*="option"]')
+  ).filter(isBoxVisible);
+  return fb.filter((o) => !fb.some((other) => other !== o && o.contains(other)));
+}
+
+function waitForOptionList(
+  want: string,
+  scopeContainer?: Element | null,
+  timeoutMs = 700
+): Promise<Element[]> {
+  const readNow = (): Element[] => {
+    const scoped = scopeContainer ? visibleComboOptions(scopeContainer) : [];
+    const opts = scoped.length ? scoped : visibleComboOptions();
+    return opts;
+  };
+  const hasAny = (opts: Element[]): boolean => {
+    if (!opts.length) return false;
+    const hit = pickOptionMatch(
+      opts.map((o) => norm(o.textContent)),
+      want
     );
+    return 'index' in hit || opts.length > 0;
   };
 
-  const immediate = match();
-  if (immediate) return Promise.resolve(immediate);
+  const immediate = readNow();
+  if (hasAny(immediate)) return Promise.resolve(immediate);
 
   return new Promise((resolve) => {
     let done = false;
-    const finish = (hit: Element | null) => {
+    const finish = (opts: Element[]) => {
       if (done) return;
       done = true;
       obs.disconnect();
       clearTimeout(timer);
-      resolve(hit);
+      resolve(opts);
     };
     const obs = new MutationObserver(() => {
-      const hit = match();
-      if (hit) finish(hit);
+      const opts = readNow();
+      if (hasAny(opts)) finish(opts);
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
-    const timer = setTimeout(() => finish(match()), timeoutMs);
+    const timer = setTimeout(() => finish(readNow()), timeoutMs);
   });
 }
 
@@ -162,6 +186,52 @@ function escapeRe(s: string): string {
 export function containsWord(hay: string, needle: string): boolean {
   if (!needle) return false;
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(needle)}($|[^\\p{L}\\p{N}])`, 'iu').test(hay);
+}
+
+/**
+ * Option matching precedence:
+ * 1. Exact case-insensitive normalized match
+ * 2. Unique word-bounded prefix match ("No" matches "No, thanks", never "Not applicable")
+ * 3. Unique whole-word match
+ * Ambiguous or missing matches return an error listing candidate options.
+ */
+export function pickOptionMatch(
+  candidates: string[],
+  want: string
+): { index: number } | { error: string } {
+  const normOpts = candidates.map((c) => norm(c));
+  const w = norm(want);
+  const wLow = w.toLowerCase();
+  if (!wLow) return { error: `No option matches "${want}"` };
+
+  const exactIdx = normOpts.findIndex((o) => o.toLowerCase() === wLow);
+  if (exactIdx >= 0) return { index: exactIdx };
+
+  const prefixRe = new RegExp(`^${escapeRe(w)}(?=$|[^\\p{L}\\p{N}])`, 'iu');
+  const prefixHits: number[] = [];
+  for (let i = 0; i < normOpts.length; i++) {
+    if (normOpts[i] && prefixRe.test(normOpts[i]!)) prefixHits.push(i);
+  }
+  if (prefixHits.length === 1) return { index: prefixHits[0]! };
+  if (prefixHits.length > 1) {
+    const cands = prefixHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
+    return { error: `Ambiguous option for "${want}": ${cands}` };
+  }
+
+  const wordHits: number[] = [];
+  for (let i = 0; i < normOpts.length; i++) {
+    if (normOpts[i] && containsWord(normOpts[i]!, w)) wordHits.push(i);
+  }
+  if (wordHits.length === 1) return { index: wordHits[0]! };
+  if (wordHits.length > 1) {
+    const cands = wordHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
+    return { error: `Ambiguous option for "${want}": ${cands}` };
+  }
+
+  const preview = normOpts.filter(Boolean).slice(0, 8).join(' | ');
+  return {
+    error: preview ? `No option matches "${want}" (options: ${preview})` : `No option matches "${want}"`,
+  };
 }
 
 function parseNumber(val: string): number | null {
@@ -232,6 +302,43 @@ function readMath(f: SensedField): string {
   return norm((f.el as HTMLInputElement).value ?? '');
 }
 
+async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void> {
+  const shown = norm(countryEl.textContent);
+  const esc = escapeRe(dial);
+  if (new RegExp(`(^|\\D)${esc}(\\D|$)`).test(shown)) return;
+  if (countryEl instanceof HTMLSelectElement) {
+    const opts = [...countryEl.options].filter((o) => !o.disabled);
+    const pick = pickOptionMatch(
+      opts.map((o) => norm(o.text)),
+      dial
+    );
+    if ('index' in pick) {
+      setNativeValue(countryEl, opts[pick.index]!.value);
+    }
+    return;
+  }
+  const trigger = countryEl as HTMLElement;
+  focusEl(trigger);
+  trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  if (!sendsForm(trigger)) trigger.click?.();
+  await sleep(20);
+  const scope = trigger.closest('.iti__country-container, .iti, .phone, .select__container');
+  const opts = visibleComboOptions(scope);
+  if (!opts.length) return;
+  const pick = pickOptionMatch(
+    opts.map((o) => norm(o.textContent)),
+    dial
+  );
+  if ('index' in pick) {
+    const hit = opts[pick.index]!;
+    hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    if (!sendsForm(hit)) (hit as HTMLElement).click?.();
+    await sleep(20);
+  } else {
+    trigger.dispatchEvent(new KeyboardEvent('Escape', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  }
+}
+
 const DRIVERS: Driver[] = [
   {
     id: 'math',
@@ -299,24 +406,93 @@ const DRIVERS: Driver[] = [
     write: async (f, val) => {
       const trigger = f.el;
       const inner = (trigger.matches('input') ? trigger : trigger.querySelector('input')) as HTMLInputElement | null;
+      const scopeContainer = trigger.closest('.select__container, .ef-combo, .iti__country-container, [class*="combobox"]');
+      const closeCombo = () => {
+        for (const t of ['keydown', 'keyup'] as const) {
+          (inner ?? trigger).dispatchEvent(
+            new KeyboardEvent(t, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+          );
+        }
+        const blurTarget = inner ?? trigger;
+        if (blurTarget instanceof HTMLElement) blurTarget.blur();
+      };
+      const clickOpt = async (opt: Element) => {
+        const txt = norm(opt.textContent);
+        opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        if (!sendsForm(opt)) (opt as HTMLElement).click?.();
+        await sleep(20);
+        return txt;
+      };
+
       focusEl(inner ?? trigger);
+      // Try opening without mutating .value first so non-filtered/already-open options can be matched exactly.
+      let opts = visibleComboOptions(scopeContainer);
+      if (!opts.length) {
+        if (inner) {
+          emitKeys(inner, 'ArrowDown');
+          opts = visibleComboOptions(scopeContainer);
+          if (!opts.length) {
+            const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
+            clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            if (!sendsForm(clickTarget)) clickTarget.click?.();
+            opts = visibleComboOptions(scopeContainer);
+          }
+        } else {
+          const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
+          if (!sendsForm(clickTarget)) clickTarget.click?.();
+          emitKeys(trigger, 'ArrowDown');
+          opts = visibleComboOptions(scopeContainer);
+        }
+      }
+      if (!opts.length) opts = visibleComboOptions();
+
+      if (opts.length) {
+        const pick = pickOptionMatch(
+          opts.map((o) => norm(o.textContent)),
+          val
+        );
+        if ('index' in pick) return clickOpt(opts[pick.index]!);
+        if (pick.error.startsWith('Ambiguous') || !inner || f.ir.optionsComplete !== false) {
+          closeCombo();
+          throw new NoMatchError(pick.error);
+        }
+      }
+
       if (inner) {
         setNativeValue(inner, val);
-        if (!queryAllDeep('[role="option"], [role="menuitem"]').some(isBoxVisible)) {
-          emitKeys(inner, 'ArrowDown');
+        if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
+        const waited = await waitForOptionList(val, scopeContainer);
+        if (waited.length) {
+          const pick = pickOptionMatch(
+            waited.map((o) => norm(o.textContent)),
+            val
+          );
+          if ('index' in pick) return clickOpt(waited[pick.index]!);
+          setNativeValue(inner, '');
+          closeCombo();
+          throw new NoMatchError(pick.error);
         }
-      } else {
-        (trigger as HTMLElement).click?.();
-        emitKeys(trigger, 'ArrowDown');
-      }
-      const hit = await waitForOptions(val);
-      if (hit) {
-        hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        (hit as HTMLElement).click?.();
-        await sleep(20);
-      } else if (inner) {
+        if (f.ir.options?.length) {
+          const pick = pickOptionMatch(f.ir.options, val);
+          setNativeValue(inner, '');
+          closeCombo();
+          throw new NoMatchError('error' in pick ? pick.error : `No option matches "${val}"`);
+        }
         emitKeys(inner, 'Enter');
+        return;
       }
+
+      const waited = await waitForOptionList(val, scopeContainer);
+      if (waited.length) {
+        const pick = pickOptionMatch(
+          waited.map((o) => norm(o.textContent)),
+          val
+        );
+        if ('index' in pick) return clickOpt(waited[pick.index]!);
+        closeCombo();
+        throw new NoMatchError(pick.error);
+      }
+      throw new NoMatchError(`No option matches "${val}"`);
     },
   },
   {
@@ -368,13 +544,31 @@ const DRIVERS: Driver[] = [
         return norm(opt.textContent);
       }
       const want = norm(val).toLowerCase();
-      const opt =
-        [...sel.options].find((o) => norm(o.text).toLowerCase() === want || o.value.toLowerCase() === want) ??
-        [...sel.options].find((o) => norm(o.text).toLowerCase().includes(want));
-      if (!opt) throw new NoMatchError(`No option matches "${val}"`);
+      const opts = [...sel.options].filter(
+        (o, i) =>
+          !o.disabled &&
+          !(
+            i === 0 &&
+            (o.getAttribute('value') === '' ||
+              (!o.getAttribute('value') && /^(choose|select|pick|--+|none)\b/i.test(norm(o.textContent))))
+          )
+      );
+      let opt: HTMLOptionElement | undefined = opts.find((o) => o.value.toLowerCase() === want);
+      if (!opt || norm(opt.text).toLowerCase() !== want) {
+        const pick = pickOptionMatch(
+          opts.map((o) => norm(o.text)),
+          val
+        );
+        if ('index' in pick) {
+          opt = opts[pick.index]!;
+        } else if (!opt) {
+          throw new NoMatchError(pick.error);
+        }
+      }
       focusEl(sel);
       setNativeValue(sel, opt.value);
       sel.dispatchEvent(new Event('blur', { bubbles: true }));
+      return norm(opt.textContent);
     },
   },
   {
@@ -383,11 +577,17 @@ const DRIVERS: Driver[] = [
     read: (f) => {
       const members = f.groupEls ?? [f.el];
       if (members.length > 1 || (f.el as HTMLInputElement).type === 'radio' || f.el.getAttribute('role') === 'radiogroup') {
-        const hit = members.find(
+        const isCheckboxGroup =
+          members.length > 1 &&
+          members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
+        const hits = members.filter(
           (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
         );
-        if (!hit) return '';
-        return norm(hit.closest('label')?.textContent || (hit as HTMLInputElement).value || hit.textContent);
+        if (!hits.length) return '';
+        const labels = hits
+          .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+          .filter(Boolean);
+        return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
       }
       const checked = (f.el as HTMLInputElement).checked || f.el.getAttribute('aria-checked') === 'true';
       return checked ? 'true' : 'false';
@@ -404,16 +604,53 @@ const DRIVERS: Driver[] = [
         if (cur !== yes) safeClick(f.el as HTMLElement);
         return;
       }
-      // Prefer an exact option, then a whole-word match, so "No" never picks "Not applicable".
-      const texts = members.map((m) => choiceTexts(m));
-      const idx =
-        texts.findIndex((ts) => ts.includes(want)) >= 0
-          ? texts.findIndex((ts) => ts.includes(want))
-          : texts.findIndex((ts) => ts.some((t) => containsWord(t, want)));
-      const target = idx >= 0 ? members[idx] : null;
-      if (!target) throw new NoMatchError(`No option matches "${val}"`);
-      const already = (target as HTMLInputElement).checked || target.getAttribute('aria-checked') === 'true';
-      if (!already) safeClick(target as HTMLElement);
+      const isCheckboxGroup =
+        members.length > 1 &&
+        members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
+      const primaryLabel = (m: Element) =>
+        norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent);
+      const primaryLabels = members.map(primaryLabel);
+      const findMember = (q: string): { hit: Element | null; error?: string } => {
+        const res = pickOptionMatch(primaryLabels, q);
+        if ('index' in res) return { hit: members[res.index]! };
+        if (res.error.startsWith('Ambiguous')) return { hit: null, error: res.error };
+        const texts = members.map((m) => choiceTexts(m));
+        const exact = texts.findIndex((ts) => ts.includes(q.toLowerCase()));
+        if (exact >= 0) return { hit: members[exact]! };
+        const wordHits = texts.reduce<number[]>((acc, ts, idx) => (ts.some((t) => containsWord(t, q)) ? [...acc, idx] : acc), []);
+        if (wordHits.length === 1) return { hit: members[wordHits[0]!]! };
+        return { hit: null, error: res.error };
+      };
+      const single = findMember(norm(val));
+      if (single.error && single.error.startsWith('Ambiguous')) throw new NoMatchError(single.error);
+      if (single.hit) {
+        if (isCheckboxGroup) {
+          for (const m of members) {
+            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            if (cur !== (m === single.hit)) safeClick(m as HTMLElement);
+          }
+          return primaryLabel(single.hit);
+        }
+        const already = (single.hit as HTMLInputElement).checked || single.hit.getAttribute('aria-checked') === 'true';
+        if (!already) safeClick(single.hit as HTMLElement);
+        return;
+      }
+      if (isCheckboxGroup) {
+        const rawParts = /[;\n]/.test(val)
+          ? val.split(/\s*[;\n]\s*/)
+          : val.split(/\s*,\s*/);
+        const parts = rawParts.map((p) => norm(p)).filter(Boolean);
+        const found = parts.length > 1 ? parts.map((p) => findMember(p)) : [];
+        if (found.length > 1 && found.every((r) => r.hit)) {
+          const pickedSet = new Set(found.map((r) => r.hit!));
+          for (const m of members) {
+            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            if (cur !== pickedSet.has(m)) safeClick(m as HTMLElement);
+          }
+          return [...pickedSet].map(primaryLabel).join(', ');
+        }
+      }
+      throw new NoMatchError(single.error ?? `No option matches "${val}"`);
     },
   },
   {
@@ -520,27 +757,36 @@ const DRIVERS: Driver[] = [
     read: (f) => norm((f.el as HTMLInputElement).value),
     write: async (f, val) => {
       const inp = f.el as HTMLInputElement | HTMLTextAreaElement;
+      let targetVal = val;
+      if (f.phoneCountryEl) {
+        const m = /^(\+\d{1,3})\s+(.+)$/.exec(val.trim());
+        if (m) {
+          await applyPhoneCountry(f.phoneCountryEl, m[1]!);
+          targetVal = m[2]!;
+        }
+      }
       if (inp instanceof HTMLInputElement && (inp.type === 'range' || inp.type === 'number')) {
         // "$120,000" or "120k" -> 120000; sliders then snap to their step.
-        const n = parseNumber(val);
-        if (n === null) throw new NoMatchError(`"${val}" is not a number`);
+        const n = parseNumber(targetVal);
+        if (n === null) throw new NoMatchError(`"${targetVal}" is not a number`);
         focusEl(inp);
         setNativeValue(inp, String(n));
         inp.dispatchEvent(new Event('blur', { bubbles: true }));
         return inp.value;
       }
       focusEl(inp);
-      setNativeValue(inp, val);
+      setNativeValue(inp, targetVal);
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
-      if (valuesEquivalent(norm(inp.value), val, 'input')) return;
+      if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;
       await sleep(10);
-      if (valuesEquivalent(norm(inp.value), val, 'input')) return;
+      if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;
 
       // Fallback if framework intercepts paste/beforeinput instead of .value
       focusEl(inp);
-      tryPaste(inp, val);
-      tryBeforeInput(inp, val, 'insertText');
+      tryPaste(inp, targetVal);
+      tryBeforeInput(inp, targetVal, 'insertText');
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
+      return targetVal;
     },
   },
 ];
@@ -567,10 +813,19 @@ function equivalentExpected(actual: string, target: string, kind: FieldKind, rul
   if (kind === 'choice') {
     const a = norm(actual).toLowerCase();
     const t = norm(target).toLowerCase();
-    return a === t || containsWord(a, t);
+    if (a === t || containsWord(a, t)) return true;
+    const parts = t.split(/\s*,\s*/).filter(Boolean);
+    return parts.length > 1 && parts.every((p) => containsWord(a, p));
   }
   if (kind === 'combo' || kind === 'select') {
-    return norm(actual).toLowerCase().includes(norm(target).toLowerCase());
+    const a = norm(actual).toLowerCase();
+    const t = norm(target);
+    if (!t) return false;
+    return (
+      a === t.toLowerCase() ||
+      new RegExp(`^${escapeRe(t)}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(a) ||
+      containsWord(a, t)
+    );
   }
   // Masked inputs (phone numbers) reformat what was typed; the same digits count as a match.
   if (/^[\d\s()+.-]+$/.test(target)) {
@@ -586,9 +841,11 @@ export async function applyDriver(
   value: string,
   ruleType?: Rule['type']
 ): Promise<DriverResult> {
+  noteDriverWrite();
   const driver = pickDriver(f, ruleType);
   try {
     const shown = await driver.write(f, value);
+    noteDriverWrite();
     const target = typeof shown === 'string' ? shown : value;
     const same = (a: string) =>
       equivalentExpected(a, target, f.ir.kind, ruleType) || equivalentExpected(a, value, f.ir.kind, ruleType);

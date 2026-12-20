@@ -11,7 +11,7 @@ import {
   scanTab,
   type TabScanResult,
 } from './engine.ts';
-import { effectiveConfig, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
+import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
 import { assertFreeTierModel, checkProposal, cleanText, DATE_PART_RE } from './shared.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, SiteMemoryMap } from './types.ts';
@@ -70,15 +70,18 @@ let review: { source: ReviewSource; items: ReviewItem[]; remember: boolean; wait
 let consentAsk = false;
 
 const APPROVAL_WAIT_MS = 60000;
-/** A review restored after the panel was closed and opened again: kept if it is still the same page. */
-let restoredPageId: string | null = null;
+/**
+ * A review restored after the panel was closed and opened again: kept for the tab it was made on, for the
+ * questions that still look the same there (the page id itself can change when SmartFill reconnects to the page).
+ */
+let restoredTabId: number | null = null;
 const REVIEW_KEEP_MS = 30 * 60 * 1000;
 
 /** Pending answers survive closing the panel (session storage: gone when Chrome closes). */
 function saveReviewState(): void {
   const r = review;
   const data = r
-    ? { source: r.source, items: r.items, remember: r.remember, pageId: currentScan?.pageId ?? '', at: Date.now() }
+    ? { source: r.source, items: r.items, remember: r.remember, pageId: currentScan?.pageId ?? '', tabId: currentScan?.tabId, at: Date.now() }
     : null;
   chrome.storage.session.set({ pendingReview: data }).catch(() => {});
 }
@@ -125,8 +128,30 @@ function persist(now = false): Promise<void> | void {
 }
 
 /** The config the engine runs: My info + saved answers + rules, plus the AI key. */
+/** Pages where sample data is fine: SmartFill's own practice form and local test pages. */
+function isPracticeSite(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) || u.hostname === 'aftermaxth.github.io';
+  } catch {
+    return false;
+  }
+}
+
+/** My info still holds the sample persona and this is a real site: never fill it there. */
+function sampleBlocked(): boolean {
+  return Boolean(currentScan) && looksLikeSample(cfg.profile) && !isPracticeSite(currentScan!.origin);
+}
+
+/** The name SmartFill fills in, for "Filling as ...". */
+function profileName(): string {
+  const p = cfg.profile ?? {};
+  return cleanText(p.fullName || [p.firstName, p.lastName].filter(Boolean).join(' '), 60).trim();
+}
+
 function runtimeConfig(): Config {
-  return effectiveConfig({ ...cfg, ai: { ...cfg.ai!, apiKey: aiKey, enabled: Boolean(aiKey) } });
+  const base = sampleBlocked() ? { ...cfg, profile: {} } : cfg;
+  return effectiveConfig({ ...base, ai: { ...cfg.ai!, apiKey: aiKey, enabled: Boolean(aiKey) } });
 }
 
 /* =========================================================================
@@ -270,7 +295,7 @@ function titleOf(f: FieldIR): string {
   const parts = f.label.split(' | ').map((x) => x.replace(/\s*\*\s*$/, '').trim());
   const first = parts[0] ?? '';
   const t = DATE_PART_RE.test(first) && parts[1] && /\s/.test(parts[1]) ? `${parts[1]} (${first})` : first;
-  return cleanText(t || f.prompt.slice(0, 80) || 'Untitled question', 200);
+  return cleanText(t || f.prompt.slice(0, 80) || 'Untitled question', 600);
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -351,7 +376,8 @@ function renderHeader(): void {
   } catch {
     /* keep origin */
   }
-  meta.textContent = host;
+  const name = profileName();
+  meta.textContent = name && !sampleBlocked() ? `${host} · Filling as ${name}` : host;
   meta.title = currentScan.origin;
 }
 
@@ -636,6 +662,30 @@ function renderFields(): void {
           );
   }
 
+  if (sampleBlocked()) {
+    frag.append(
+      h(
+        'div',
+        { class: 'sample-warn', role: 'status' },
+        h('p', { class: 'help' }, b('My info still has sample data'), ` (${profileName() || 'the demo person'}). SmartFill won't use it on this site. Replace it with your own info.`),
+        h('button', { type: 'button', class: 'btn', onclick: () => showView('info') }, 'Open My info')
+      )
+    );
+  }
+  // Questions My info could answer if it had the value: worth adding once instead of on every form.
+  const missing = sampleBlocked() ? [] : missingProfileFields(left.map((r) => r.f), cfg);
+  const missingNote = missing.length
+    ? h(
+        'p',
+        { class: 'help' },
+        'Add to My info once and SmartFill fills these on every form: ',
+        b(missing.map((m) => m.label).join(', ')),
+        '. ',
+        h('button', { type: 'button', class: 'link-btn', onclick: () => showView('info') }, 'Open My info')
+      )
+    : null;
+  const leftExtra = chatExtra && missingNote ? h('div', {}, missingNote, chatExtra) : (missingNote ?? chatExtra);
+
   const typeable = answerable.length > 0;
   add(
     'left',
@@ -643,7 +693,7 @@ function renderFields(): void {
     left,
     true,
     typeable ? 'Type an answer and press Enter. SmartFill fills it and remembers it for next time.' : undefined,
-    chatExtra
+    leftExtra
   );
   add('ready', 'Ready to fill', ready, true);
   add(
@@ -676,10 +726,11 @@ async function scan(tabId?: number): Promise<void> {
   const seq = ++scanSeq;
   setLog('Scanning active page...');
   try {
-    const res = await scanTab(tabId);
+    // Until restored answers are matched up, every scan looks at the tab they were made on.
+    const res = await scanTab(tabId ?? restoredTabId ?? undefined);
     if (seq !== scanSeq) return; // a newer scan started
-    const samePage = currentScan ? currentScan.pageId === res.pageId : restoredPageId === res.pageId;
-    restoredPageId = null;
+    const samePage = currentScan ? currentScan.pageId === res.pageId : restoredTabId !== null && restoredTabId === res.tabId;
+    restoredTabId = null;
     if (!samePage) {
       for (const k of Object.keys(overrides)) delete overrides[k];
       aiDrafts.clear();
@@ -963,8 +1014,10 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
   if (r.state === 'left') {
     const ctx = redactPersonal(cleanText(r.f.prompt, 300));
     if (ctx && ctx !== q.question && !String(q.question).includes(ctx)) q.context = ctx;
-    const opts = r.f.options?.filter(Boolean).map((o) => cleanText(o, 120));
-    if (opts?.length) q.options = opts.slice(0, 60);
+    const opts = r.f.options?.filter(Boolean).map((o) => cleanText(o, 300));
+    if (opts?.length) q.options = opts.slice(0, 200);
+    if (r.f.optionsComplete === false) q.options_complete = false;
+    if (r.f.multi) q.type = 'multiple choice (answer with options separated by ";")';
   }
   return q;
 }
@@ -995,10 +1048,17 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
     if (willFill) out.will_fill_from_my_info = willFill;
     if (filled) out.already_filled = filled;
   }
-  const uploads = rows.filter((r) => r.state === 'left' && r.f.kind === 'file').map((r) => r.title);
+  const uploads = rows
+    .filter((r) => r.state === 'left' && r.f.kind === 'file')
+    .map((r) => (r.f.required ? `${r.title} (required)` : r.title));
   if (uploads.length) out.user_uploads = uploads;
   const secrets = rows.filter((r) => r.state === 'yours').length;
   if (secrets) out.secret_field_count = secrets;
+  if (sampleBlocked()) out.my_info_is_sample_data = 'My info holds sample data, so SmartFill fills nothing from it here. Tell the user to replace it in My info.';
+  else {
+    const missing = missingProfileFields(open.map((r) => r.f), cfg);
+    if (missing.length) out.missing_from_my_info = missing.map((m) => m.label);
+  }
   if (review?.items.some((i) => i.fieldId)) out.waiting_for_approval = review.items.filter((i) => i.fieldId).map((i) => i.fieldId);
   if (lateChatResults.length) {
     out.approved_since_last_call = lateChatResults;
@@ -1570,14 +1630,17 @@ async function init(): Promise<void> {
 
   if (profileIsEmpty(cfg) && !(cfg.rules ?? []).length) setStatus('Start by adding your info (My info).', 'info');
   // Answers still waiting for approval when the panel was closed come back, if the page is the same.
-  type KeptReview = { source: ReviewSource; items: ReviewItem[]; remember: boolean; pageId: string; at: number };
+  type KeptReview = { source: ReviewSource; items: ReviewItem[]; remember: boolean; pageId: string; tabId?: number; at: number };
   const kept = (await chrome.storage.session.get('pendingReview').catch(() => ({}))) as { pendingReview?: KeptReview | null };
   const pr = kept.pendingReview;
   if (pr?.items?.length && Date.now() - pr.at < REVIEW_KEEP_MS) {
     review = { source: pr.source, items: pr.items, remember: pr.remember, waiters: [] };
-    restoredPageId = pr.pageId;
+    restoredTabId = typeof pr.tabId === 'number' ? pr.tabId : null;
   }
-  await scan();
+  // The answers belong to the tab they were proposed on: look there first, whatever tab is in front.
+  const keptTab = review ? restoredTabId : null;
+  if (keptTab !== null && (await chrome.tabs.get(keptTab).catch(() => null))) await scan(keptTab);
+  else await scan();
 }
 
 init();

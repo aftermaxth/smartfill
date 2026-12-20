@@ -111,6 +111,20 @@ export const NEXT_CTA_RE = new RegExp(
   ) + String.raw`|^\s*review( (my|your|the))?( application)?\s*$|^\s*(>>|[›»→❯>])\s*$|[›»→❯]\s*$`,
   'iu'
 );
+/**
+ * True when clicking this element would send its form: a submit button (a <button> inside a form is one
+ * unless it says otherwise) or a submit/image input. Opening a dropdown must never click one of these.
+ */
+export function sendsForm(el: Element): boolean {
+  const tag = el.tagName;
+  if (tag === 'BUTTON') return (el as HTMLButtonElement).type === 'submit' && Boolean((el as HTMLButtonElement).form);
+  if (tag === 'INPUT') {
+    const t = (el as HTMLInputElement).type;
+    return (t === 'submit' || t === 'image') && Boolean((el as HTMLInputElement).form);
+  }
+  return false;
+}
+
 export function ctaRole(text: string): CtaRole {
   const t = norm(text);
   if (!t) return 'other';
@@ -294,6 +308,14 @@ export function checkProposal(f: FieldIR, raw: unknown): ProposalCheck {
   if (opts.length) {
     const hit = opts.find((o) => o.toLowerCase() === v.toLowerCase());
     if (hit) return { ok: true, value: hit };
+    // A group of checkboxes takes several options, separated by ";" or new lines.
+    if (f.multi) {
+      const parts = v.split(/\s*[;\n]\s*/).filter(Boolean);
+      const picked = parts.map((p) => opts.find((o) => o.toLowerCase() === p.toLowerCase()));
+      if (parts.length > 1 && picked.every(Boolean)) return { ok: true, value: picked.join('; ') };
+    }
+    // The list was cut at 200 options: the page itself checks the answer when it is filled.
+    if (f.optionsComplete === false) return { ok: true, value: v };
     // A "Month" / "Day" / "Year" dropdown takes the full date and picks its part.
     const part = (f.label.split(' | ')[0] ?? '').trim();
     if (DATE_PART_RE.test(part) && isRealDate(v)) return { ok: true, value: v };

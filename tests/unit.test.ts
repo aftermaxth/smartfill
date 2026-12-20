@@ -18,8 +18,8 @@ import {
   tokenize,
   valuesEquivalent,
 } from '../smartfill/src/shared.ts';
-import { containsWord } from '../smartfill/src/drivers.ts';
-import { effectiveConfig } from '../smartfill/src/profile.ts';
+import { containsWord, pickOptionMatch } from '../smartfill/src/drivers.ts';
+import { effectiveConfig, looksLikeSample, missingProfileFields } from '../smartfill/src/profile.ts';
 import type { Config, FieldIR, SiteMemoryMap } from '../smartfill/src/types.ts';
 
 const baseField = (over: Partial<FieldIR> = {}): FieldIR => {
@@ -298,4 +298,232 @@ test('beta checks: button wording, step formats, secret labels in four languages
   for (const t of ['Haben Sie ein Portfolio?', 'Ein Satz über Ihre Motivation', 'Experience with Swift', 'Routing preference',
     'Scorecard number', 'Network routing protocols (BGP/OSPF)', 'One-time relocation stipend preference', 'Sin experiencia previa'])
     assert.equal(PROTECTED_RE.test(t), false, t);
+});
+
+test('B3 pickOptionMatch: exact > unique word-bounded start > unique whole word > ambiguous error', () => {
+  assert.deepEqual(
+    pickOptionMatch(['Yes, I am 16 or older', 'Yes', 'No'], 'Yes'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['Not applicable', 'No, I do not require sponsorship', 'Yes'], 'No'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['San Francisco, CA', 'Hoboken, NJ, United States'], 'Hoboken, NJ'),
+    { index: 1 }
+  );
+  assert.deepEqual(
+    pickOptionMatch(['Yes, via referral', 'No, thank you'], 'referral'),
+    { index: 0 }
+  );
+  const ambig = pickOptionMatch(['Yes, as a direct employee', 'Yes, as a contractor', 'No'], 'Yes');
+  assert.ok('error' in ambig && /Ambiguous/i.test(ambig.error));
+  assert.ok('error' in ambig && ambig.error.includes('Yes, as a direct employee') && ambig.error.includes('Yes, as a contractor'));
+  const none = pickOptionMatch(['Remote', 'Hybrid'], 'Onsite');
+  assert.ok('error' in none && /No option matches/i.test(none.error) && none.error.includes('Remote'));
+});
+
+test('B4 rules: country vs workAuth, education dates, degree synonyms, availability windows, sponsorship variants, reworded answers', () => {
+  const cfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: {
+      firstName: 'Jordan',
+      lastName: 'Vance',
+      country: 'United States',
+      phoneCountryCode: '+1',
+      phone: '503-555-0194',
+      startDate: '2027-05-24',
+      endDate: '2027-08-20',
+      eduStartDate: '2023-09-01',
+      eduEndDate: '2027-06-15',
+      school: 'Pacific Northwest Institute of Technology',
+      degree: 'Bachelor of Science',
+      major: 'Mechanical Engineering',
+      workAuth: 'Yes',
+      sponsorship: 'No',
+      hearAbout: 'LinkedIn',
+    },
+    answers: [
+      { question: 'Why do you want to work at Acme?', answer: 'Strong robotics hardware lab.' },
+      { question: 'Are you 16 or older?', answer: 'Yes' },
+    ],
+  });
+
+  // Country must not hijack "in the country where this job is located" workAuth question
+  const workAuthLoc = baseField({
+    id: 'wa',
+    kind: 'combo',
+    label: 'Are you legally authorized to work in the country where this job is located?',
+    options: ['Yes', 'Yes, with temporary authorization', 'No'],
+  });
+  assert.equal(resolveField(workAuthLoc, 'https://ef.test', cfg, {})?.value, 'Yes');
+
+  // Inverted sponsorship ("without requiring sponsorship")
+  const withoutSponsor = baseField({
+    id: 'ws',
+    kind: 'choice',
+    label: 'Are you able to work without employer sponsorship?',
+    options: ['Yes', 'No'],
+  });
+  assert.equal(resolveField(withoutSponsor, 'https://ef.test', cfg, {})?.value, 'Yes');
+
+  // Education dates must use eduStartDate/eduEndDate, never job startDate
+  const eduStartMon = baseField({
+    id: 'esm',
+    kind: 'combo',
+    label: 'Start date month',
+    prompt: 'Education — Start date month',
+    options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  });
+  const eduStartYr = baseField({ id: 'esy', kind: 'input', label: 'Start date year', prompt: 'Education — Start date year' });
+  const eduEndMon = baseField({
+    id: 'eem',
+    kind: 'combo',
+    label: 'End date month',
+    prompt: 'Education — End date month',
+    options: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  });
+  const eduEndYr = baseField({ id: 'eey', kind: 'input', label: 'End date year', prompt: 'Education — End date year' });
+  assert.equal(resolveField(eduStartMon, 'https://gh.test', cfg, {})?.value, 'September');
+  assert.equal(resolveField(eduStartYr, 'https://gh.test', cfg, {})?.value, '2023');
+  assert.equal(resolveField(eduEndMon, 'https://gh.test', cfg, {})?.value, 'June');
+  assert.equal(resolveField(eduEndYr, 'https://gh.test', cfg, {})?.value, '2027');
+
+  // Degree synonym adaptation against closed options
+  const deg = baseField({
+    id: 'deg',
+    kind: 'combo',
+    label: 'Degree',
+    options: ["Associate's Degree", "Bachelor's Degree", "Master's Degree"],
+  });
+  assert.equal(resolveField(deg, 'https://gh.test', cfg, {})?.value, "Bachelor's Degree");
+
+  // Availability window checkbox group
+  const avail = baseField({
+    id: 'av',
+    kind: 'choice',
+    multi: true,
+    label: 'Which summer 2027 internship start/end dates are you available for?',
+    options: ['5/24 - 8/20', '6/14 - 9/10', '7/05 - 9/24'],
+  });
+  assert.equal(resolveField(avail, 'https://gh.test', cfg, {})?.value, '5/24 - 8/20');
+
+  // Multi-select availability when two windows fit
+  const widerCfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { startDate: '2027-05-24', endDate: '2027-09-12' },
+  });
+  assert.equal(resolveField(avail, 'https://gh.test', widerCfg, {})?.value, '5/24 - 8/20, 6/14 - 9/10');
+
+  // hearAbout negative guard ("referred by an employee" is Yes/No, not source)
+  const referred = baseField({
+    id: 'ref',
+    kind: 'choice',
+    label: 'Were you referred by an employee?',
+    options: ['Yes', 'No'],
+  });
+  assert.equal(resolveField(referred, 'https://gh.test', cfg, {}), null);
+
+  // Reworded saved answer matching
+  const rewordedWhy = baseField({
+    id: 'why2',
+    kind: 'input',
+    label: 'Why are you interested in working at Boreal Forge Robotics?',
+  });
+  assert.equal(resolveField(rewordedWhy, 'https://gh.test', cfg, {})?.value, 'Strong robotics hardware lab.');
+
+  // Phone country code adaptation + intl-tel dial prepend when different
+  const pcc = baseField({
+    id: 'pcc',
+    kind: 'combo',
+    label: 'Phone country code',
+    options: ['United States (+1)', 'United Kingdom (+44)'],
+  });
+  assert.equal(resolveField(pcc, 'https://gh.test', cfg, {})?.value, 'United States');
+  const ukCfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { country: 'United Kingdom', phone: '20-7946-0958' },
+  });
+  const intlPhone = baseField({ id: 'ph', kind: 'input', label: 'Phone', phoneCountry: '+1 ▾' });
+  assert.equal(resolveField(intlPhone, 'https://gh.test', ukCfg, {})?.value, '+44 20-7946-0958');
+});
+
+test('B5 looksLikeSample detects sample/demo profiles without false positives on real or .test profiles', () => {
+  assert.equal(looksLikeSample(null), false);
+  assert.equal(looksLikeSample(undefined), false);
+  assert.equal(looksLikeSample({}), false);
+  assert.equal(looksLikeSample({ firstName: '  ', email: '' }), false);
+
+  assert.equal(looksLikeSample({ firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' }), true);
+  assert.equal(looksLikeSample({ email: 'jane@example.com' }), true);
+  assert.equal(looksLikeSample({ email: 'bob@mail.example.org' }), true);
+  assert.equal(looksLikeSample({ email: 'alice@example.net' }), true);
+  assert.equal(looksLikeSample({ firstName: 'Sam', lastName: 'Rivera' }), true);
+  assert.equal(looksLikeSample({ fullName: 'Ada Lovelace' }), true);
+  assert.equal(looksLikeSample({ currentCompany: 'Analytical Engines' }), true);
+  assert.equal(looksLikeSample({ linkedin: 'https://linkedin.com/in/ada', phone: '555-123-4567' }), true);
+
+  // Real person named Ada and non-example .test profile must return false
+  assert.equal(looksLikeSample({ firstName: 'Ada', lastName: 'Smith', email: 'ada.smith@mailbox.test' }), false);
+  assert.equal(
+    looksLikeSample({
+      firstName: 'Jordan',
+      lastName: 'Vance',
+      email: 'jordan.vance@cascadia-applicant.test',
+      phone: '503-555-0194',
+    }),
+    false
+  );
+});
+
+test('B5 missingProfileFields finds unpopulated My info fields while skipping protected, file, filled, and guarded fields', () => {
+  const qs: FieldIR[] = [
+    baseField({ id: 'q1', label: 'Phone', kind: 'input' }),
+    baseField({ id: 'q2', label: 'LinkedIn Profile', kind: 'input' }),
+    baseField({ id: 'q3', label: 'Resume', kind: 'file' }),
+    baseField({ id: 'q4', label: 'Password', kind: 'input', protected: true }),
+    baseField({ id: 'q5', label: 'Email', kind: 'input', value: 'user@mailbox.test' }),
+    baseField({ id: 'q6', label: 'Full legal name', kind: 'input' }),
+    baseField({ id: 'q7', label: 'Start date month', prompt: 'Education — Start date month', kind: 'combo' }),
+    baseField({
+      id: 'q8',
+      label: 'Are you legally authorized to work in the country where this job is located?',
+      kind: 'combo',
+      options: ['Yes', 'No'],
+    }),
+    baseField({ id: 'q9', label: 'Phone number duplicate', kind: 'input' }),
+  ];
+
+  // 2-arg form with Config: firstName+lastName satisfies fullName; phone and linkedin and workAuth and eduStartDate are missing
+  const cfg: Config = {
+    vars: {},
+    rules: [],
+    profile: { firstName: 'Jordan', lastName: 'Vance', email: 'jordan@mailbox.test' },
+  };
+  const miss2 = missingProfileFields(qs, cfg).map((f) => f.key);
+  assert.deepEqual(miss2, ['phone', 'linkedin', 'eduStartDate', 'workAuth']);
+  assert.ok(!miss2.includes('startDate'), 'Education start date must not flag Earliest start date');
+  assert.ok(!miss2.includes('country'), 'Yes/No workAuth question must not flag country');
+  assert.ok(!miss2.includes('fullName'), 'firstName + lastName satisfies fullName');
+
+  // 2-arg form with raw profile record
+  const missRaw = missingProfileFields(qs, { phone: '503-555-0194' }).map((f) => f.key);
+  assert.ok(!missRaw.includes('phone'));
+  assert.ok(missRaw.includes('linkedin'));
+
+  // 1-arg form on unanswered questions returns all matching fields (deduplicated)
+  const leftQs = [
+    baseField({ id: 'l1', label: 'Phone' }),
+    baseField({ id: 'l2', label: 'Mobile phone' }),
+    baseField({ id: 'l3', label: 'Resume', kind: 'file' }),
+    baseField({ id: 'l4', label: 'LinkedIn' }),
+  ];
+  assert.deepEqual(
+    missingProfileFields(leftQs).map((f) => f.key),
+    ['phone', 'linkedin']
+  );
 });

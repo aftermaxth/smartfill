@@ -887,18 +887,51 @@ async function run() {
       const color = planned.questions.find((q) => q.question === 'Favorite color');
       const orphan = call('smartfill_fill_answers', { answers: [{ id: color.id, answer: 'Teal' }], remember: false }).catch(() => null);
       await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      // The waiting answers are saved for the reopened panel a moment after they show.
+      await panel.evaluate(async () => {
+        for (let i = 0; i < 50; i++) {
+          if ((await chrome.storage.session.get('pendingReview')).pendingReview) return;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        throw new Error('the waiting answers were not saved');
+      });
       await panel.close();
       const panel2 = await ctx.newPage();
       panel2.on('pageerror', (e) => errors.push(`panel2:${e.message}`));
       await page.bringToFront();
       await panel2.goto(`chrome-extension://${extId}/sidepanel.html`);
       await page.bringToFront();
-      await panel2.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 15000 });
+      await panel2.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 15000 }).catch(async (e) => {
+        const why = await panel2.evaluate(async () => ({
+          status: document.querySelector('#status')?.textContent,
+          saved: (await chrome.storage.session.get('pendingReview')).pendingReview,
+          tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.active, t.url]),
+        }));
+        throw new Error(`the waiting answer did not come back: ${JSON.stringify(why)} (${e.message})`);
+      });
       await panel2.locator('#go').click();
       await page.waitForFunction(() => document.getElementById('pc').value === 'Teal', null, { timeout: 8000 });
       const after = await tool('smartfill_read_application');
       assert.deepEqual(after.approved_since_last_call, [{ id: color.id, result: 'filled' }]);
       void orphan;
+
+      // My info still holds the sample person (Ada, example.com): fine on test pages, never used on a real site.
+      // Any address but SmartFill's practice hosts counts as a real site: serve the form on 127.0.0.2.
+      const realSite = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(readFileSync(resolve(FIX_DIR, 'job-application.html'), 'utf8'));
+      });
+      await new Promise((ok) => realSite.listen(0, '127.0.0.2', ok));
+      await page.goto(`http://127.0.0.2:${realSite.address().port}/job-application.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await panel2.locator('#scan').click();
+      await panel2.waitForFunction(() => document.querySelector('.sample-warn') !== null, null, { timeout: 10000 });
+      assert.equal(await panel2.locator('.field-card.ready').count(), 0, 'nothing is planned from sample data');
+      const real = await tool('smartfill_read_application');
+      assert.match(real.my_info_is_sample_data, /sample data/);
+      assert.equal(real.will_fill_from_my_info, undefined);
+      assert.ok(!(await panel2.locator('#page-meta').textContent()).includes('Filling as'));
+      realSite.close();
       console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, secret-field rule, pasted reply)');
     } finally {
       link.kill();
