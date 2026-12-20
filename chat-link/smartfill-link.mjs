@@ -102,6 +102,38 @@ function bearerOk(req) {
 const queue = []; // jobs waiting for a panel
 const waiting = []; // panel polls waiting for a job: { res, origin, timer }
 const pending = new Map(); // id -> { resolve, reject }
+// Which panel (one id per panel load) took each job, and whether that panel is still polling. A panel that was
+// closed or reloaded never replies: its jobs fail at once instead of hanging until TOOL_TIMEOUT_MS.
+const takenBy = new Map(); // job id -> panel id
+const panels = new Map(); // panel id -> { open, lastSeen }
+const GONE_PANEL_MS = 6000;
+function panelState(id) {
+  let p = panels.get(id);
+  if (!p) panels.set(id, (p = { open: 0, lastSeen: Date.now() }));
+  return p;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [jobId, panelId] of takenBy) {
+    const p = panels.get(panelId);
+    const job = pending.get(jobId);
+    if (!job) {
+      takenBy.delete(jobId);
+      continue;
+    }
+    if (p && p.open === 0 && now - p.lastSeen > GONE_PANEL_MS) {
+      takenBy.delete(jobId);
+      pending.delete(jobId);
+      job.reject(
+        new Error(
+          'The SmartFill panel was closed or reloaded while this call was waiting. Answers waiting for approval are kept: ' +
+            'ask the user to open the side panel again, then read the application.'
+        )
+      );
+    }
+  }
+  for (const [id, p] of panels) if (p.open === 0 && now - p.lastSeen > 10 * 60000) panels.delete(id);
+}, 2000).unref();
 
 class NeedsPairing extends Error {}
 
@@ -109,7 +141,11 @@ function deliver(job) {
   const poll = waiting.shift();
   if (!poll) return queue.push(job);
   clearTimeout(poll.timer);
+  handOver(job, poll.panel);
   sendJson(poll.res, 200, job, poll.origin);
+}
+function handOver(job, panelId) {
+  if (panelId) takenBy.set(job.id, panelId);
 }
 
 function callPanel(tool, args) {
@@ -267,20 +303,39 @@ const server = http.createServer(async (req, res) => {
   lastAuthedSeen = Date.now();
 
   if (url.pathname === '/link/next') {
+    const panelId = /^[0-9a-f-]{8,64}$/i.test(url.searchParams.get('i') ?? '') ? url.searchParams.get('i') : '';
+    const state = panelId ? panelState(panelId) : null;
     const job = queue.shift();
-    if (job) return sendJson(res, 200, job, origin);
-    const poll = { res, origin, timer: null };
+    if (job) {
+      handOver(job, panelId);
+      if (state) state.lastSeen = Date.now();
+      return sendJson(res, 200, job, origin);
+    }
+    if (state) state.open++;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (state) {
+        state.open--;
+        state.lastSeen = Date.now();
+      }
+    };
+    const poll = { res, origin, timer: null, panel: panelId };
     poll.timer = setTimeout(() => {
       const i = waiting.indexOf(poll);
       if (i >= 0) waiting.splice(i, 1);
       sendJson(res, 204, null, origin);
+      finish();
     }, POLL_HOLD_MS);
+    res.on('finish', finish);
     req.on('close', () => {
       const i = waiting.indexOf(poll);
       if (i >= 0) {
         waiting.splice(i, 1);
         clearTimeout(poll.timer);
       }
+      finish();
     });
     return waiting.push(poll);
   }
@@ -289,6 +344,7 @@ const server = http.createServer(async (req, res) => {
     const msg = await readJson(req, MAX_BODY);
     if (!msg || typeof msg.id !== 'string') return sendJson(res, 400, { ok: false }, origin);
     const p = pending.get(msg.id);
+    takenBy.delete(msg.id);
     if (p) {
       pending.delete(msg.id);
       if (msg.error) p.reject(new Error(String(msg.error).slice(0, 500)));

@@ -1086,7 +1086,9 @@ async function run() {
       await page.waitForFunction(() => document.getElementById('pc').value === 'Teal', null, { timeout: 8000 });
       const after = await tool('smartfill_read_application');
       assert.deepEqual(after.approved_since_last_call, [{ id: color.id, result: 'filled' }]);
-      void orphan;
+      // The call the closed panel had taken fails within seconds (not after the 100 s tool timeout).
+      const orphaned = await Promise.race([orphan, new Promise((r) => setTimeout(() => r('still hanging'), 15000))]);
+      assert.match(orphaned?.content?.[0]?.text ?? String(orphaned), /closed or reloaded/, JSON.stringify(orphaned));
 
       // My info still holds the sample person (Ada, example.com): fine on test pages, never used on a real site.
       // Any address but SmartFill's practice hosts counts as a real site: serve the form on 127.0.0.2.

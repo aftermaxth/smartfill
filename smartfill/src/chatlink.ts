@@ -77,6 +77,8 @@ export function startChatLink(
       };
     });
   const auth = () => ({ ...H, Authorization: `Bearer ${token}` });
+  // This panel load: the link fails calls this panel took if it stops polling (closed or reloaded).
+  const panelId = crypto.randomUUID();
 
   /**
    * One request to the link. Its timer is cleared and its body always read, so nothing is left
@@ -158,7 +160,7 @@ export function startChatLink(
             continue;
           }
         }
-        const r = await send('next', { headers: auth() }, 30000);
+        const r = await send(`next?i=${panelId}`, { headers: auth() }, 30000);
         if (r.status === 401 || r.status === 403) {
           await saveToken(null);
           set('needs-pairing');
