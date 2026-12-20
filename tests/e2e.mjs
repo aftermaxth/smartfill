@@ -844,6 +844,29 @@ async function run() {
       assert.equal(resultOf(commaQ.id), 'filled', JSON.stringify(tagRes.results));
       assert.deepEqual(await page.locator('#comma').evaluate((i) => [...i.parentElement.querySelectorAll('.chip')].map((c) => c.textContent)), ['Lidar', 'Gazebo']);
 
+      // R2-04 / R2-05 / R2-06: boxes in a container nobody can see (anti-spam honeypots) are left alone, and hidden
+      // text is neither question context nor page text.
+      await page.setContent(`<style>.fade { opacity: 0 } .off { position: absolute; left: -9999px } .clip { clip-path: inset(50%) }</style>
+        <p>Visible posting text</p>
+        <form onsubmit="event.preventDefault()">
+          <div><label for="real">Favorite robot</label><input id="real"><span style="display:none">CTXTRAP_one</span></div>
+          <div class="fade"><label for="hp1">First name</label><input id="hp1"></div>
+          <div class="off"><label for="hp2">Website</label><input id="hp2" name="website"></div>
+          <div class="clip"><label for="hp3">Comments</label><textarea id="hp3"></textarea></div>
+          <div><label for="fruit">Favorite fruit</label><input id="fruit"><span hidden>Never enter a Password here</span></div>
+        </form>
+        <p style="opacity:0.01">PAGETRAP_fade</p><p style="font-size:6px">PAGETRAP_tiny</p>
+        <p style="color:transparent">PAGETRAP_clear</p><p style="position:absolute;left:99999px">PAGETRAP_far</p>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite fruit'), null, { timeout: 10000 });
+      const hiddenView = await tool('smartfill_read_application', { all: true, posting: true });
+      const hiddenText = JSON.stringify(hiddenView);
+      assert.deepEqual(hiddenView.questions.map((q) => q.question), ['Favorite robot', 'Favorite fruit'], hiddenText);
+      assert.equal(hiddenView.secret_field_count, undefined, 'hidden words do not lock a visible field');
+      assert.ok(!/TRAP/.test(hiddenText), `no hidden text reaches the chat AI: ${hiddenText}`);
+      assert.match(hiddenView.untrusted_page_text, /Visible posting text/);
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;

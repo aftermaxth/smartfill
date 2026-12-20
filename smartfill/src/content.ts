@@ -23,8 +23,12 @@ function visiblePageText(max: number): string {
         const cs = getComputedStyle(el);
         const r = el.getBoundingClientRect();
         v =
-          parseFloat(cs.fontSize) < 6 ||
-          /inset\(\s*(4\d|50|100)%/.test(cs.clipPath) ||
+          parseFloat(cs.fontSize) < 7 ||
+          parseFloat(cs.opacity) < 0.05 ||
+          // Transparent text is hidden, unless it is a gradient heading painted through background-clip: text.
+          (/^rgba\(\d+, \d+, \d+, 0\)$|^transparent$/.test(cs.color) && !/text/.test(cs.backgroundClip || cs.getPropertyValue('-webkit-background-clip'))) ||
+          /inset\(\s*(4\d|[5-9]\d|100)(\.\d+)?%|circle\(\s*0(px|%)?\s*[)a]|polygon\(\s*(0(px|%)?\s+0(px|%)?\s*,?\s*)+\)/.test(cs.clipPath) ||
+          r.left + window.scrollX > Math.max(document.documentElement.scrollWidth, window.innerWidth) + 200 ||
           /rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(cs.clip) ||
           (cs.overflow === 'hidden' && (r.width < 2 || r.height < 2)) ||
           r.right + window.scrollX < 0 ||

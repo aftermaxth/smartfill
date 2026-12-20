@@ -354,6 +354,20 @@ const SKIP_TEXT_SEL =
  * closest() per text node, and stops early once `maxLen` characters are collected
  * (callers only ever use a bounded prefix or a "> N chars" check).
  */
+/** Per-scan cache: prompt and label text walks visit the same elements for neighbouring fields. */
+let textHiddenCache: WeakMap<Element, boolean> | null = null;
+function textHidden(e: Element): boolean {
+  const known = textHiddenCache?.get(e);
+  if (known !== undefined) return known;
+  let v = Boolean((e as HTMLElement).hidden) || e.hasAttribute('inert');
+  if (!v) {
+    const cv = (e as unknown as { checkVisibility?: (o: object) => boolean }).checkVisibility;
+    v = Boolean(cv && !cv.call(e, { checkOpacity: true, checkVisibilityCSS: true }));
+  }
+  textHiddenCache?.set(e, v);
+  return v;
+}
+
 function cleanNodeText(el: Element, exclude?: Element, maxLen = Infinity): string {
   if (el.closest(SKIP_TEXT_SEL)) return '';
   const parts: string[] = [];
@@ -364,6 +378,8 @@ function cleanNodeText(el: Element, exclude?: Element, maxLen = Infinity): strin
       const e = node as Element;
       if (exclude && e === exclude) return NodeFilter.FILTER_REJECT;
       if (e.matches(SKIP_TEXT_SEL)) return NodeFilter.FILTER_REJECT;
+      // Text nobody can see (display:none, hidden, inert, faded to nothing) is not part of the question.
+      if (textHidden(e)) return NodeFilter.FILTER_REJECT;
       // Skip other controls' labels, but keep the field's own <label for=...>.
       if (
         exclude &&
@@ -774,11 +790,64 @@ function probeComboOptions(
 
 export function sensePage(scopeRoot?: Element): SenseResult {
   controlCounts = new Map();
+  concealedCache = new WeakMap();
+  textHiddenCache = new WeakMap();
   try {
     return sensePageInner(scopeRoot);
   } finally {
     controlCounts = null;
+    concealedCache = null;
+    textHiddenCache = null;
   }
+}
+
+/** Per-scan cache: neighbouring fields share most of their ancestors. */
+let concealedCache: WeakMap<Element, boolean> | null = null;
+const parentOf = (el: Element): Element | null =>
+  el.parentElement ?? ((el.getRootNode() as ShadowRoot).host as Element | undefined) ?? null;
+
+/** This element hides what is inside it from the eye: faded to nothing, clipped away, collapsed, or off the page. */
+function concealsContents(el: Element): boolean {
+  const cs = getComputedStyle(el);
+  if (parseFloat(cs.opacity) < 0.05) return true;
+  if (/inset\(\s*([5-9]\d|100)(\.\d+)?%|circle\(\s*0(px|%)?\s*[)a]|polygon\(\s*(0(px|%)?\s+0(px|%)?\s*,?\s*)+\)/.test(cs.clipPath)) return true;
+  if (cs.position === 'absolute' || cs.position === 'fixed') {
+    if (/rect\(\s*0(px)?[ ,]+0(px)?[ ,]+0(px)?[ ,]+0(px)?\s*\)/.test(cs.clip)) return true;
+  }
+  const r = el.getBoundingClientRect();
+  if ((cs.overflow === 'hidden' || cs.overflow === 'clip') && (r.width < 2 || r.height < 2)) return true;
+  const docW = Math.max(document.documentElement.scrollWidth, window.innerWidth);
+  return r.right + window.scrollX < 0 || r.bottom + window.scrollY < 0 || r.left + window.scrollX > docW + 200;
+}
+
+function hiddenByAncestor(el: Element): boolean {
+  const chain: Element[] = [];
+  let hidden = false;
+  for (let cur = parentOf(el); cur && cur !== document.body && cur !== document.documentElement; cur = parentOf(cur)) {
+    const known = concealedCache?.get(cur);
+    if (known !== undefined) {
+      hidden = known;
+      break;
+    }
+    chain.push(cur);
+    if (concealsContents(cur)) {
+      hidden = true;
+      break;
+    }
+  }
+  // Everything below a hiding ancestor is hidden too; below a clear chain, clear.
+  for (const c of chain) concealedCache?.set(c, hidden);
+  return hidden;
+}
+
+/** A box a person types into (not a checkbox, file, dropdown or math editor, whose real input is often hidden). */
+function isTypedBox(el: Element): boolean {
+  if (el.closest('.select__container, .select__control, [class*="react-select"], [role="combobox"]') || el.closest(MATH_WRAPPER_SEL)) {
+    return false;
+  }
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) return /^(text|email|tel|url|number|search|)$/.test(el.getAttribute('type') ?? '');
+  return false;
 }
 
 function sensePageInner(scopeRoot?: Element): SenseResult {
@@ -839,6 +908,10 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       if (el.disabled || (el.readOnly && el.getAttribute('role') !== 'spinbutton')) continue;
       if (el.getAttribute('aria-hidden') === 'true' && !el.closest(MATH_WRAPPER_SEL)) continue;
     }
+    // Anti-spam "honeypot" boxes sit in a container nobody can see (faded out, clipped away, off the page). A person
+    // never fills them, and filling one can get the application thrown out. (aria-hidden and inert are not used:
+    // popover and modal libraries put them on the rest of the page while a dropdown is open.)
+    if (isTypedBox(el) && hiddenByAncestor(el)) continue;
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
       if (el.disabled || (el as HTMLTextAreaElement).readOnly) continue;
     }
