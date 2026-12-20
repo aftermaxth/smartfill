@@ -1,4 +1,4 @@
-import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, noteDriverWrite, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { norm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
@@ -624,9 +624,11 @@ export async function applyDriver(
   value: string,
   ruleType?: Rule['type']
 ): Promise<DriverResult> {
+  noteDriverWrite();
   const driver = pickDriver(f, ruleType);
   try {
     const shown = await driver.write(f, value);
+    noteDriverWrite();
     const target = typeof shown === 'string' ? shown : value;
     const same = (a: string) =>
       equivalentExpected(a, target, f.ir.kind, ruleType) || equivalentExpected(a, value, f.ir.kind, ruleType);

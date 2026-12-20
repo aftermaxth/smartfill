@@ -556,6 +556,154 @@ export function comboDisplayValue(el: Element): string {
   return '';
 }
 
+const MAX_OPTIONS = 200;
+const COMBO_OPTION_SEL = '[role="option"], [role="menuitem"], [data-option], .select__option';
+
+const comboOptionCache = new WeakMap<Element, { options: string[]; optionsComplete?: boolean; at: number }>();
+let lastDriverWriteAt = 0;
+
+export function noteDriverWrite(): void {
+  lastDriverWriteAt = performance.now();
+}
+
+function controlledOptionRoots(el: Element, anchor: Element, inputTarget: Element | null): Element[] {
+  const rootNode = el.getRootNode() as Document | ShadowRoot;
+  if (!('getElementById' in rootNode)) return [];
+  const ids = new Set<string>();
+  for (const node of [el, anchor, inputTarget]) {
+    if (!node) continue;
+    for (const attr of ['aria-controls', 'aria-owns']) {
+      const v = node.getAttribute(attr);
+      if (v) for (const id of v.split(/\s+/)) if (id) ids.add(id);
+    }
+  }
+  const out: Element[] = [];
+  for (const id of ids) {
+    const target = rootNode.getElementById(id);
+    if (target && isBoxVisible(target)) out.push(target);
+  }
+  return out;
+}
+
+function extractUniqueOptionTexts(els: Element[]): string[] {
+  const visible = els.filter(isBoxVisible);
+  const topLevel = visible.filter((o) => !visible.some((other) => other !== o && other.contains(o)));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const o of topLevel) {
+    const t = norm(o.textContent);
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+function probeComboOptions(
+  el: Element,
+  anchor: Element
+): { options?: string[]; optionsComplete?: boolean } {
+  const cached = comboOptionCache.get(el);
+  const now = performance.now();
+  if (
+    cached &&
+    (cached.options.length > 0 || now - cached.at < 1200 || now - lastDriverWriteAt < 1200)
+  ) {
+    return cached.options.length ? { options: cached.options, optionsComplete: cached.optionsComplete } : {};
+  }
+
+  const prevFocus = document.activeElement;
+  const inputTarget = (el.matches('input') ? el : el.querySelector('input')) as HTMLInputElement | null;
+  const prevInputVal = inputTarget ? inputTarget.value : '';
+  const rsContainer = el.closest('.select__container, .ef-combo, [class*="combobox"], [class*="select"]');
+  const controlled = controlledOptionRoots(el, anchor, inputTarget);
+
+  const readControlled = () => {
+    if (!controlled.length) return [];
+    const hits: Element[] = [];
+    for (const r of controlled) hits.push(...r.querySelectorAll(COMBO_OPTION_SEL));
+    return extractUniqueOptionTexts(hits);
+  };
+
+  let raw: string[] = [];
+  const alreadyOpen =
+    el.getAttribute('aria-expanded') === 'true' ||
+    inputTarget?.getAttribute('aria-expanded') === 'true' ||
+    readControlled().length > 0;
+
+  if (alreadyOpen) {
+    raw = readControlled();
+    if (!raw.length && rsContainer) {
+      raw = extractUniqueOptionTexts([...rsContainer.querySelectorAll(COMBO_OPTION_SEL)]);
+    }
+  } else {
+    const beforeSet = new Set(queryAllDeep(COMBO_OPTION_SEL).filter(isBoxVisible));
+    const readNewlyOpened = () => {
+      const ctrlTexts = readControlled();
+      if (ctrlTexts.length) return ctrlTexts;
+      if (rsContainer) {
+        const scoped = [...rsContainer.querySelectorAll(COMBO_OPTION_SEL)].filter(
+          (o) => isBoxVisible(o) && !beforeSet.has(o)
+        );
+        if (scoped.length) return extractUniqueOptionTexts(scoped);
+      }
+      const globalNew = queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !beforeSet.has(o));
+      return extractUniqueOptionTexts(globalNew);
+    };
+
+    const keyTarget = (inputTarget ?? el) as HTMLElement;
+    const clickTarget = (el.closest('.select__control') ?? el) as HTMLElement;
+    let wasClicked = false;
+    try {
+      keyTarget.focus?.({ preventScroll: true });
+      for (const t of ['keydown', 'keyup'] as const) {
+        keyTarget.dispatchEvent(new KeyboardEvent(t, { key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true }));
+      }
+      raw = readNewlyOpened();
+      if (!raw.length) {
+        wasClicked = true;
+        clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        clickTarget.click?.();
+        raw = readNewlyOpened();
+      }
+    } finally {
+      const active = document.activeElement;
+      for (const target of new Set([active, el, inputTarget])) {
+        if (!target) continue;
+        for (const t of ['keydown', 'keyup'] as const) {
+          target.dispatchEvent(new KeyboardEvent(t, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        }
+      }
+      if (wasClicked && !(el instanceof HTMLInputElement) && readNewlyOpened().length > 0) {
+        clickTarget.click?.();
+      }
+      const curActive = document.activeElement;
+      if (
+        curActive instanceof HTMLElement &&
+        curActive !== prevFocus &&
+        (curActive === el || el.contains(curActive) || anchor.contains(curActive) || rsContainer?.contains(curActive))
+      ) {
+        curActive.blur();
+      }
+      if (prevFocus instanceof HTMLElement && prevFocus !== document.activeElement && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      } else if ((!prevFocus || prevFocus === document.body) && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+        document.activeElement.blur();
+      }
+      if (inputTarget && inputTarget.value !== prevInputVal) {
+        inputTarget.value = prevInputVal;
+      }
+    }
+  }
+
+  const truncated = raw.length > MAX_OPTIONS;
+  const options = truncated ? raw.slice(0, MAX_OPTIONS) : raw;
+  const optionsComplete = truncated ? false : undefined;
+  comboOptionCache.set(el, { options, optionsComplete, at: performance.now() });
+  return options.length ? { options, optionsComplete } : {};
+}
+
 export function sensePage(scopeRoot?: Element): SenseResult {
   controlCounts = new Map();
   try {
@@ -608,6 +756,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     groupEls?: Element[];
     phoneCountryEl?: Element;
     options?: string[];
+    optionsComplete?: boolean;
   }[] = [];
 
   for (const el of rawNodes) {
@@ -676,7 +825,15 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       }
       const rsAnchor = kind === 'combo' ? el.closest('.select__control') : null;
       const anchor = rsAnchor && isBoxVisible(rsAnchor) ? rsAnchor : el;
-      pending.push({ el, anchor, kind, rect: anchor.getBoundingClientRect() });
+      const probed = kind === 'combo' ? probeComboOptions(el, anchor) : {};
+      pending.push({
+        el,
+        anchor,
+        kind,
+        rect: anchor.getBoundingClientRect(),
+        ...(probed.options ? { options: probed.options } : {}),
+        ...(probed.optionsComplete === false ? { optionsComplete: false } : {}),
+      });
       continue;
     }
 
@@ -775,7 +932,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
   // Pass 2: build semantic FieldIR descriptors
   const fields: SensedField[] = pending.map((item, idx) => {
-    const { el, anchor, kind, rect, groupEls, phoneCountryEl, options } = item;
+    const { el, anchor, kind, rect, groupEls, phoneCountryEl, options, optionsComplete: probedComplete } = item;
     const { prefix, suffix } = spatialAffixes(anchor, rect);
     // Radio/checkbox groups: the question is the legend/group label, not the first option's label.
     const isGroup = Boolean(groupEls && groupEls.length > 1);
@@ -805,6 +962,9 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       anchor.getAttribute('aria-required') === 'true' ||
       Boolean(groupEls?.some((g) => (g as HTMLInputElement).required || g.getAttribute('aria-required') === 'true'));
 
+    const cappedOptions = options && options.length > MAX_OPTIONS ? options.slice(0, MAX_OPTIONS) : options;
+    const optionsComplete = probedComplete === false || Boolean(options && options.length > MAX_OPTIONS) ? false : undefined;
+
     // Page text is untrusted: bound what any one field can carry.
     const irBase = {
       id: `sf_${idx}`,
@@ -813,7 +973,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       prefix: prefix.slice(0, 200),
       suffix: suffix.slice(0, 200),
       prompt: prompt.slice(0, 500),
-      options: options?.slice(0, 300).map((o) => o.slice(0, 120)),
+      options: cappedOptions?.map((o) => o.slice(0, 120)),
+      ...(optionsComplete === false ? { optionsComplete: false } : {}),
       value: readInitialValue(el, kind, groupEls),
       required,
       protected: isProt,

@@ -55,10 +55,51 @@ const SYNTHETIC_CONFIG = {
   },
 };
 
+const B2_CAP_HTML = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Cap Test</title></head><body>
+  <form>
+    <label for="f-keep">Keep Focus</label><input id="f-keep" type="text">
+    <label id="l-big">Big Combo</label>
+    <div id="big-combo" role="combobox" aria-labelledby="l-big" aria-haspopup="listbox" tabindex="0">Select...</div>
+    <label for="big-sel">Big Select</label>
+    <select id="big-sel"><option value="">Select...</option></select>
+  </form>
+  <script>
+    const bigSel = document.getElementById('big-sel');
+    for (let i = 1; i <= 250; i++) bigSel.add(new Option('Option ' + i, 'opt_' + i));
+    const bigCombo = document.getElementById('big-combo');
+    let menu = null;
+    const toggle = () => {
+      if (menu) { menu.remove(); menu = null; return; }
+      menu = document.createElement('div');
+      menu.setAttribute('role', 'listbox');
+      for (let i = 1; i <= 250; i++) {
+        const o = document.createElement('div');
+        o.setAttribute('role', 'option');
+        o.textContent = 'Choice ' + i;
+        o.addEventListener('click', () => { bigCombo.textContent = o.textContent; menu.remove(); menu = null; });
+        menu.appendChild(o);
+      }
+      document.body.appendChild(menu);
+    };
+    bigCombo.addEventListener('click', toggle);
+    bigCombo.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && !menu) toggle();
+      if (e.key === 'Escape' && menu) { menu.remove(); menu = null; }
+    });
+    document.getElementById('f-keep').focus();
+  </script>
+</body></html>`;
+
 function startFixtureServer() {
   const srv = http.createServer((req, res) => {
     const u = new URL(req.url || '/', 'http://127.0.0.1');
     const name = u.pathname.replace(/^\//, '');
+    if (name === '__b2_cap_test.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(B2_CAP_HTML);
+      return;
+    }
     if (!name || name.includes('..')) {
       res.writeHead(404).end();
       return;
@@ -196,6 +237,41 @@ async function run() {
     const efResume = efFields.find((f) => /resume/i.test(f.label));
     assert.equal(efResume?.kind, 'file', 'Eightfold Resume widget is kind=file');
     assert.ok(!efResume?.label.includes('▾'), 'Resume label has no caret noise from other fields');
+
+    // B2 proof assertions: every custom dropdown reports options without mutating values or leaving menus open
+    for (const [fixName, fList] of Object.entries(snapshots)) {
+      const combos = fList.fields.filter((f) => f.kind === 'combo');
+      assert.ok(combos.length > 0, `${fixName}: expected custom combos`);
+      for (const c of combos) {
+        assert.ok(Array.isArray(c.options) && c.options.length > 0, `${fixName} "${c.label}" missing options`);
+        assert.equal(c.value, '', `${fixName} "${c.label}" must not change value during scan`);
+        assert.equal(c.optionsComplete, undefined, `${fixName} "${c.label}" under 200 options omits optionsComplete`);
+      }
+    }
+    const ghCountry = ghFields.find((f) => /country/i.test(f.label));
+    assert.ok(ghCountry?.options?.includes('United States') && ghCountry?.options?.includes('Finland'));
+
+    // B2 focus restoration + 200-option cap (optionsComplete: false)
+    await page.goto(`${origin}/__b2_cap_test.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await page.locator('#f-keep').focus();
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Big Combo'), null, { timeout: 10000 });
+    const capScan = await sw.evaluate(async (targetUrl) => {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find((t) => t.url === targetUrl);
+      if (!tab?.id) return null;
+      return chrome.tabs.sendMessage(tab.id, { type: 'smartfill-scan' });
+    }, `${origin}/__b2_cap_test.html`);
+    const capCombo = capScan.fields.find((f) => /Big Combo/i.test(f.label));
+    const capSelect = capScan.fields.find((f) => /Big Select/i.test(f.label));
+    assert.equal(capCombo?.options?.length, 200, 'Custom combo options capped at 200');
+    assert.equal(capCombo?.optionsComplete, false, 'Custom combo sets optionsComplete=false when capped');
+    assert.equal(capCombo?.value, '', 'Custom combo did not select any option during scan');
+    assert.equal(capSelect?.options?.length, 200, 'Select options capped at 200');
+    assert.equal(capSelect?.optionsComplete, false, 'Select sets optionsComplete=false when capped');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'f-keep', 'Focus restored after B2 scan');
+    assert.equal(await page.locator('[role="listbox"]').count(), 0, 'Probed listbox closed cleanly');
 
     if (process.env.PREFILL_VERBOSE === '1') {
       for (const s of summary) {

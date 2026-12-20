@@ -18,6 +18,8 @@ export interface FieldIR {
   suffix: string;
   prompt: string;
   options?: string[];
+  /** False when a dropdown/choice list exceeded 200 options and was capped. */
+  optionsComplete?: boolean;
   value: string;
   required: boolean;
   protected: boolean;
