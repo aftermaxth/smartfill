@@ -1359,9 +1359,11 @@ async function run() {
           ['Rocket clubs', 'Team A/Team B', ''],
           ['Who told you about us?', 'Campus visit/Referral/Other', ''],
           ['Can you travel to launches?', 'Yes/No', ''],
+          ['If you selected Other, please specify below:', '', ''],
         ],
         JSON.stringify(named.questions)
       );
+      assert.equal(named.questions.at(-1).follows, 'Email', 'a follow-up names the question above it when that one is not listed');
       const picked = await tool('smartfill_fill_answers', {
         answers: [
           { id: idIn(named, /rocket size/), answer: 'Large' },

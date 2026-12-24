@@ -1263,6 +1263,7 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
       if (r.f.optionsComplete === false) q.options_complete = false;
     }
     if (r.f.multi) q.type = 'multiple choice (answer with options separated by ";")';
+    else if (opts?.length && /select all|all that apply/i.test(r.title)) q.type = 'choice (the page takes only one)';
   }
   return q;
 }
@@ -1294,7 +1295,15 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   const out: Record<string, unknown> = {};
   if (opts.all) out.questions = rows.filter((r) => r.state !== 'yours').map((r) => questionFor(r, true));
   else {
-    out.questions = open.map((r) => questionFor(r));
+    out.questions = open.map((r) => {
+      const q = questionFor(r);
+      // "If you selected Other, please specify" means nothing without the question above it, unless that is listed too.
+      const above = rows[rows.indexOf(r) - 1];
+      if (/^\W*(if (yes|no|other|so|you)\b|other\W*$|please (specify|explain))/i.test(r.title) && above && !open.includes(above) && above.state !== 'yours') {
+        q.follows = redactPersonal(cleanText(above.title, 80));
+      }
+      return q;
+    });
     const willFill = rows.filter((r) => r.state === 'ready').length;
     const filled = rows.filter((r) => r.state === 'done' && !isOpen(r)).length;
     if (willFill) out.will_fill_from_my_info = willFill;
