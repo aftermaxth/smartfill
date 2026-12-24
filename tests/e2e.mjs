@@ -1416,6 +1416,13 @@ async function run() {
       );
       assert.deepEqual(await job.evaluate(() => [window.__uploads.length, window.__submitted]), [1, 0]);
       assert.equal(await page.locator('#late').inputValue(), 'Referral', 'the tab in front is left alone');
+      // The AI may improve its own answer, until the user has changed it.
+      const again = (answer) => tool('smartfill_fill_answers', { answers: [{ id: idIn(opened, /excites you/), answer }] });
+      assert.equal((await again('The gravel track, mostly.')).your_answers_filled, 1);
+      assert.equal(await job.locator('#why').inputValue(), 'The gravel track, mostly.');
+      await job.locator('#why').fill('My own words.');
+      assert.match(JSON.stringify((await again('Not this.')).problems), /already filled/);
+      assert.equal(await job.locator('#why').inputValue(), 'My own words.');
       // Asked for again, the same tab is used. Other sites and addresses that carry data are not opened.
       await tool('smartfill_read_application', { url: posting });
       assert.equal(jobTabs().length, 1);

@@ -15,7 +15,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, nap, needsOwner, postingOnly, remapFieldIds } from './shared.ts';
+import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, nap, needsOwner, postingOnly, remapFieldIds, valuesEquivalent } from './shared.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
 /* =========================================================================
@@ -46,12 +46,18 @@ const aiTried = new Set<string>();
 let lastOutcomes: Record<string, FillOutcome> = {};
 /** Fields the site filled by itself after a resume upload. Its guesses are often wrong, so My info and the chat AI may replace them. */
 const siteFilled = new Set<string>();
+/** The chat AI's own answers that it is replacing in this call. */
+const aiRedo = new Set<string>();
 /** The resume kept in My info. */
 let resume: ResumeFile | null = null;
 /** How attaching the resume went, per page address, so one page never gets it twice. */
 const resumeDone = new Map<string, { ok: boolean; reason?: string }>();
-/** The page the chat AI last read: answers it sends without a review may only go there. */
-let chatSeen: { tabId: number; pageId: string; fields: { id: string; signature: string }[] } | null = null;
+/**
+ * The page the chat AI last read: answers it sends without a review may only go there. Field ids are positions and
+ * shift when a question appears, so the chat AI gets ids of its own: one keeps meaning the same question for as long
+ * as the page is open, and is never used again. `fields` holds them, `idOf` finds the one for a field id.
+ */
+let chatSeen: { tabId: number; pageId: string; used: Set<string>; fields: { id: string; signature: string }[]; idOf: Map<string, string> } | null = null;
 /** The tab the chat AI opened by address: it goes on there even if the user looks at another tab meanwhile. */
 let chatTab: number | undefined;
 /** My info going in while the chat AI writes its answers. */
@@ -70,7 +76,7 @@ function followRenumbering(moved: Map<string, string>): void {
     const to = moved.get(k);
     if (to !== undefined) overrides[to] = v;
   }
-  for (const set of [aiDrafts, aiTried, siteFilled]) {
+  for (const set of [aiDrafts, aiTried, siteFilled, aiRedo]) {
     const ids = [...set];
     set.clear();
     for (const id of ids) {
@@ -91,6 +97,8 @@ let link: ChatLink | null = null;
 type ReviewSource = 'ai' | 'chat' | 'paste';
 interface ReviewItem {
   fieldId?: string;
+  /** The id the chat AI knows this question by. */
+  chatId?: string;
   signature?: string;
   title: string;
   value: string;
@@ -859,6 +867,7 @@ async function scan(tabId?: number): Promise<void> {
       aiDrafts.clear();
       aiTried.clear();
       siteFilled.clear();
+      aiRedo.clear();
       lastOutcomes = {};
       consentAsk = false;
       if (review?.items.some((i) => i.fieldId)) expireReview('The page changed, so the suggested answers were dropped.');
@@ -949,7 +958,7 @@ async function run(dryRun: boolean): Promise<Map<string, string> | undefined> {
       dryRun,
       overrides,
       baseScan: currentScan,
-      replaceIds: siteFilled,
+      replaceIds: new Set([...siteFilled, ...aiRedo]),
     });
     // Attaching the resume may have renumbered the page before the fill did.
     moved = early ? new Map([...early].flatMap(([a, b]) => (res.moved.has(b) ? [[a, res.moved.get(b)!] as const] : []))) : res.moved;
@@ -1052,8 +1061,7 @@ async function approveReview(): Promise<void> {
   settleWaiters(r, 'approved', edited, skipped, moved);
   // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
   if (r.source === 'chat' && !r.waiters.length) {
-    const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
-    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped, moved })];
+    lateChatResults = [...lateChatResults, ...chatResults(r.items, { status: 'approved', edited, skipped, moved })];
   }
 }
 
@@ -1111,7 +1119,7 @@ function discardReview(): void {
   if (r.source === 'chat' && !r.waiters.length) {
     lateChatResults = [
       ...lateChatResults,
-      ...r.items.flatMap((i) => (i.fieldId ? [{ id: i.fieldId, result: 'skipped by the user' }] : [])),
+      ...r.items.flatMap((i) => (i.fieldId ? [{ id: i.chatId ?? i.fieldId, result: 'skipped by the user' }] : [])),
     ];
   }
 }
@@ -1242,7 +1250,7 @@ function statusFor(r: Row): string {
     // The reason can quote the answer that didn't fit ("No option matches 'Austin, TX'"): blank out contact details.
     return r.out?.status === 'failed' ? `needs answer (last answer did not fit: ${redactPersonal(r.out.reason ?? 'unknown')})` : 'needs answer';
   }
-  if (r.state === 'done' && siteFilled.has(r.f.id)) return 'the site filled this from the resume: answer only to replace it';
+  if (r.state === 'done' && siteFilled.has(r.f.id)) return 'the site filled this from the resume, maybe wrongly: send the right answer if you know it';
   return r.state === 'ready' ? 'will fill from My info (not on the page yet)' : 'filled';
 }
 
@@ -1252,7 +1260,7 @@ function statusFor(r: Row): string {
  * and required:false are left out.
  */
 function questionFor(r: Row, withStatus = false): Record<string, unknown> {
-  const q: Record<string, unknown> = { id: r.f.id, question: redactPersonal(r.title) };
+  const q: Record<string, unknown> = { id: chatSeen?.idOf.get(r.f.id) ?? r.f.id, question: redactPersonal(r.title) };
   const type = r.f.kind === 'editable' ? 'long text' : r.f.kind === 'input' ? '' : r.f.kind;
   if (type) q.type = type;
   if (r.f.required) q.required = true;
@@ -1282,6 +1290,55 @@ const POSTING_LONG = 8000;
 /** Answers the user approved after the chat AI's call had already returned "waiting": reported on its next call. */
 let lateChatResults: Record<string, string>[] = [];
 
+/** Name every question on this page for the chat AI: the ones it knows keep their id, new ones get an unused one. */
+function nameForChat(): void {
+  if (!currentScan) {
+    chatSeen = null;
+    return;
+  }
+  const { tabId, pageId, fields } = currentScan;
+  const prev = chatSeen?.tabId === tabId && chatSeen.pageId === pageId ? chatSeen : null;
+  const used = prev?.used ?? new Set<string>();
+  const idOf = new Map([...remapFieldIds(prev?.fields ?? [], fields)].map(([known, id]) => [id, known]));
+  for (const f of fields) {
+    if (idOf.has(f.id)) continue;
+    let id = f.id;
+    for (let n = fields.length; used.has(id); n++) id = `${f.frameId ?? 0}:sf_${n}`;
+    used.add(id);
+    idOf.set(f.id, id);
+  }
+  chatSeen = { tabId, pageId, used, idOf, fields: fields.map((f) => ({ id: idOf.get(f.id)!, signature: f.signature })) };
+}
+
+/** Answers from the chat AI, moved from the ids it knows to the ids their questions have now. */
+function fromChat(raw: unknown): { answers: unknown[]; gone: Record<string, string>[]; known: (id: string) => string } {
+  const list = Array.isArray(raw) ? raw.slice(0, 100) : [];
+  if (notTheReadPage()) return { answers: list, gone: [], known: (id) => id };
+  const at = remapFieldIds(chatSeen!.fields, currentScan!.fields);
+  const back = new Map([...at].map(([known, id]) => [id, known]));
+  const gone: Record<string, string>[] = [];
+  const answers = list.flatMap((a: { id?: unknown }) => {
+    const id = typeof a?.id === 'string' ? a.id : '';
+    if (at.has(id)) return [{ ...a, id: at.get(id) }];
+    gone.push({
+      id: cleanText(id, 40),
+      result: chatSeen!.used.has(id) ? 'refused: this question changed since you read it' : 'refused: no question has this id (read the application again)',
+    });
+    return [];
+  });
+  return { answers, gone, known: (id) => back.get(id) ?? id };
+}
+
+/** checkAnswers for the chat AI: takes its ids, and reports in them. */
+function checkChatAnswers(raw: unknown): ReturnType<typeof checkAnswers> {
+  const { answers, gone, known } = fromChat(raw);
+  const { accepted, results } = checkAnswers(answers);
+  return {
+    accepted: accepted.map((it) => ({ ...it, chatId: known(it.fieldId!) })),
+    results: [...results.map((r) => ({ ...r, id: known(r.id!) })), ...gone],
+  };
+}
+
 /**
  * The page as the chat AI sees it, kept small: by default only the questions it can answer, a count of the rest,
  * and the start of the job posting (only while something is open). `all` lists every question with its status.
@@ -1292,11 +1349,7 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   // Without approvals, what only the user can settle is named, not offered: shorter, and nothing to wait for.
   const theirs = cfg.autoChat ? rows.filter((r) => isOpen(r) && needsOwner(r.f)) : [];
   const open = rows.filter((r) => isOpen(r) && !theirs.includes(r));
-  chatSeen = currentScan && {
-    tabId: currentScan.tabId,
-    pageId: currentScan.pageId,
-    fields: currentScan.fields.map((f) => ({ id: f.id, signature: f.signature })),
-  };
+  nameForChat();
   const out: Record<string, unknown> = {};
   if (opts.all) out.questions = rows.filter((r) => r.state !== 'yours').map((r) => questionFor(r, true));
   else {
@@ -1327,7 +1380,7 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
     const missing = missingProfileFields(open.map((r) => r.f), cfg);
     if (missing.length) out.missing_from_my_info = missing.map((m) => m.label);
   }
-  if (review?.items.some((i) => i.fieldId)) out.waiting_for_approval = review.items.filter((i) => i.fieldId).map((i) => i.fieldId);
+  if (review?.items.some((i) => i.fieldId)) out.waiting_for_approval = review.items.flatMap((i) => (i.fieldId ? [chatSeen?.idOf.get(i.fieldId) ?? i.fieldId] : []));
   if (lateChatResults.length) {
     out.approved_since_last_call = lateChatResults;
     lateChatResults = [];
@@ -1457,7 +1510,9 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
       continue;
     }
     // "will fill from My info" is only a plan: the chat AI may propose a better answer (the user approves it).
-    if (r.state === 'done' && !isOpen(r)) {
+    // Its own answer it may improve, while nobody has read or changed it (only without approvals).
+    const own = Boolean(cfg.autoChat) && aiDrafts.has(id) && !r.f.multi && valuesEquivalent(r.f.value ?? '', overrides[id] ?? '', r.f.kind);
+    if (r.state === 'done' && !isOpen(r) && !own) {
       results.push({ id, result: 'refused: already filled on the page (the user can change it there)' });
       continue;
     }
@@ -1480,11 +1535,12 @@ function outcomeOf(id: string, moved?: Map<string, string>): FillOutcome | undef
   return to === undefined ? undefined : lastOutcomes[to];
 }
 
-function chatResults(ids: string[], decision: ReviewDecision): Record<string, string>[] {
-  return ids.map((id) => {
+function chatResults(items: ReviewItem[], decision: ReviewDecision): Record<string, string>[] {
+  return items.filter((i) => i.fieldId).map((i) => {
+    const id = i.fieldId!;
     const o = outcomeOf(id, decision.moved);
     return {
-      id,
+      id: i.chatId ?? id,
       result: decision.replaced?.has(id)
         ? 'replaced by a newer answer before the user decided (that one is reported by its own call)'
         : decision.skipped.has(id)
@@ -1509,13 +1565,13 @@ function notTheReadPage(): string {
 }
 
 /** Hand answers to the user without making the chat AI wait: how they went is reported on its next call. */
-function stageForLater(staged: Promise<ReviewDecision>, ids: string[]): void {
+function stageForLater(staged: Promise<ReviewDecision>, items: ReviewItem[]): void {
   void staged.then((d) => {
     const late =
       d.status === 'approved'
-        ? chatResults(ids, d)
-        : ids.map((id) => ({
-            id,
+        ? chatResults(items, d)
+        : items.map((i) => ({
+            id: i.chatId ?? i.fieldId!,
             result: d.status === 'declined' ? 'skipped by the user' : 'dropped: the page changed before the user approved',
           }));
     lateChatResults = [...lateChatResults, ...late];
@@ -1532,38 +1588,29 @@ async function linkFillNow(args: Record<string, unknown>): Promise<unknown> {
   await scan(chatTab);
   const wrong = notTheReadPage();
   if (wrong) return { status: `nothing filled: ${wrong}`, note: 'Read the application again.' };
-  // Questions that came or went since the read renumbered the rest: each answer goes to the question it was for.
-  const seen = new Set(chatSeen!.fields.map((f) => f.id));
-  const at = remapFieldIds(chatSeen!.fields, currentScan!.fields);
-  const changed: Record<string, string>[] = [];
-  const answers = (Array.isArray(args.answers) ? args.answers.slice(0, 100) : []).flatMap((a: { id?: unknown }) => {
-    const id = typeof a?.id === 'string' ? a.id : '';
-    if (!seen.has(id) || at.has(id)) return [{ ...a, id: at.get(id) ?? '' }];
-    changed.push({ id, result: 'refused: this question changed since you read it' });
-    return [];
-  });
-  const { accepted, results } = checkAnswers(answers);
-  results.push(...changed);
+  const { accepted, results } = checkChatAnswers(args.answers);
   const byId = new Map(currentScan!.fields.map((f) => [f.id, f]));
   const now: ReviewItem[] = [];
   const held: ReviewItem[] = [];
   for (const it of accepted) (needsOwner(byId.get(it.fieldId!)!) ? held : now).push(it);
+  for (const it of now) if (aiDrafts.has(it.fieldId!)) aiRedo.add(it.fieldId!);
   let moved: Map<string, string> | undefined;
   let filled = 0;
   if (now.length || classify().some((r) => r.state === 'ready')) {
     const d = now.length ? await fillItems(now, () => false, '') : { edited: new Set<string>(), skipped: new Set<string>(), moved: await run(false) };
     moved = d.moved;
-    for (const r of chatResults(now.map((i) => i.fieldId!), { status: 'approved', ...d })) {
+    for (const r of chatResults(now, { status: 'approved', ...d })) {
       if (r.result === 'filled') filled++;
       else results.push(r);
     }
   }
+  aiRedo.clear();
   // Filling can renumber the page: ask about each held answer under the id its question has now.
   const ask = held.flatMap((it) => {
     const id = moved ? moved.get(it.fieldId!) : it.fieldId;
     return id !== undefined && currentScan?.fields.some((f) => f.id === id && f.signature === it.signature) ? [{ ...it, fieldId: id }] : [];
   });
-  if (ask.length) stageForLater(stageReview('chat', ask, false), ask.map((i) => i.fieldId!));
+  if (ask.length) stageForLater(stageReview('chat', ask, false), ask);
   return {
     status: 'filled without a review (the user allows this)',
     your_answers_filled: filled,
@@ -1578,19 +1625,18 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
   if (cfg.autoChat) return withBusy('go', 'Your chat AI is filling this application...', () => linkFillNow(args));
   // Check the answers against the page in front of the user now, not a scan of a tab they have left.
   await scan();
-  const { accepted, results } = checkAnswers(args.answers);
+  const { accepted, results } = checkChatAnswers(args.answers);
   if (!accepted.length) return { status: 'nothing to review', results, ...(await pageView({ text: false })) };
   setStatus('Your chat AI suggested answers. Check them above, then fill.', 'info');
-  const ids = accepted.map((a) => a.fieldId!);
   const staged = stageReview('chat', accepted, args.remember !== false);
   const decision = await withTimeout(staged, APPROVAL_WAIT_MS);
   if (!decision) {
     // Still waiting: when the user decides, the outcome is reported on the chat AI's next call.
-    stageForLater(staged, ids);
+    stageForLater(staged, accepted);
     return {
       status: 'waiting for the user',
       results,
-      waiting_for_approval: ids,
+      waiting_for_approval: accepted.map((a) => a.chatId ?? a.fieldId),
       note: 'The user can still approve these in the SmartFill panel. Do not send them again: the next read reports how they went.',
     };
   }
@@ -1601,7 +1647,7 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
   if (decision.status !== 'approved') {
     return { status: 'declined by the user', results, ...(await pageView({ text: false })) };
   }
-  return { status: 'reviewed by the user', results: [...results, ...chatResults(ids, decision)], ...(await pageView({ text: false })), submitted: false };
+  return { status: 'reviewed by the user', results: [...results, ...chatResults(accepted, decision)], ...(await pageView({ text: false })), submitted: false };
 }
 
 /** Everything that tells this page apart from the next one. */
