@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Several - Acme</title>
+  <style>.q { margin: 12px; width: 420px } .menu { position: absolute; background: #fff; border: 1px solid #888 } .select__control { border: 1px solid #888 }</style>
+</head>
+<body>
+  <!-- One of several applications filled at once, in a tab behind the others: a header whose class says "options" and
+       that is always in view, lists drawn late, a dozen countries with the same dialing code, a required cover letter,
+       and the same essay asked twice. -->
+  <div class="application--header--autofill-options">Autofill imports your profile info and resume</div>
+  <h1 id="job"></h1>
+  <form id="f">
+    <div class="q"><label for="name">Full name</label><input id="name"></div>
+    <div class="q"><label for="email">Email</label><input id="email"></div>
+    <fieldset class="q phone-input"><div class="select__container"><label for="country">Country*</label><div class="select__control"><div class="select__single-value"></div><input id="country" role="combobox" aria-expanded="false" aria-required="true"></div></div>
+      <label for="phone">Phone*</label><input id="phone" type="tel" required></fieldset>
+    <div class="q file-upload" role="group" aria-labelledby="cl-title"><div id="cl-title" class="label">Cover Letter*</div><label for="cl">Attach</label><input type="file" id="cl" accept=".pdf"></div>
+    <div class="q"><div class="select__container"><label for="size">Largest robot built</label><div class="select__control"><div class="select__single-value"></div><input id="size" role="combobox" aria-expanded="false"></div></div></div>
+    <div class="q"><label for="why">What about robots excites you?</label><textarea id="why"></textarea></div>
+    <div class="q"><label for="why2">Values: what about robots excites you most?</label><textarea id="why2"></textarea></div>
+    <div class="q"><label for="gen">Veteran status</label><select id="gen"><option value="">Select</option><option>Not a veteran</option><option>Veteran</option></select></div>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    document.getElementById('job').textContent = `Robot intern ${location.pathname.split('/')[2]}`;
+    window.__uploads = [];
+    window.__submitted = 0;
+    window.__focus = [];
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+    document.getElementById('cl').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (file) window.__uploads.push([file.name, file.type, await file.text()]);
+    });
+    const LISTS = {
+      country: ['Bahamas+1', 'Canada+1', 'Germany+49', 'United States+1'],
+      size: ['Small', 'Medium', 'Large'],
+    };
+    for (const [id, items] of Object.entries(LISTS)) {
+      const input = document.getElementById(id), box = input.closest('.select__container');
+      const close = () => { box.querySelector('.menu')?.remove(); input.setAttribute('aria-expanded', 'false'); };
+      const open = () => {
+        if (box.querySelector('.menu')) return;
+        const menu = document.createElement('div');
+        menu.className = 'menu select__menu';
+        menu.innerHTML = '<div class="select__menu-notice select__menu-notice--no-options">No options</div>';
+        box.append(menu);
+        input.setAttribute('aria-expanded', 'true');
+        setTimeout(() => menu.replaceChildren(...items.map((t) => {
+          const o = document.createElement('div');
+          o.className = 'select__option';
+          o.setAttribute('role', 'option');
+          o.textContent = t;
+          o.addEventListener('click', () => { box.querySelector('.select__single-value').textContent = t; close(); });
+          return o;
+        })), 60);
+      };
+      // Like the real ones, it opens only once the page has seen the box get the focus.
+      let focused = false;
+      input.addEventListener('focus', () => (focused = true));
+      input.addEventListener('blur', () => { focused = false; close(); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' && focused) open(); if (e.key === 'Escape') close(); });
+      box.querySelector('.select__control').addEventListener('mousedown', () => { if (focused) open(); });
+    }
+  </script>
+</body>
+</html>

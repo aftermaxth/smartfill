@@ -407,6 +407,21 @@ export function isResumeField(f: Pick<FieldIR, 'kind' | 'protected' | 'label' | 
   return RESUME_RE.test(near) && !NOT_RESUME_RE.test(near);
 }
 
+/** An upload field for a cover letter. */
+export function isLetterField(f: Pick<FieldIR, 'kind' | 'protected' | 'label'>): boolean {
+  return f.kind === 'file' && !f.protected && /\bcover letter\b/i.test(f.label) && !RESUME_RE.test(cleanText(f.label.split(' | ')[0], 300));
+}
+
+/**
+ * "If you selected Other, please specify" under a question answered with something else: nothing to answer. True only
+ * when the answer above is known and the follow-up does not name it.
+ */
+export function followUpIsMoot(title: string, answerAbove: string): boolean {
+  if (!answerAbove || !/^\W*(optional\W+)?(if (yes|no|other|so|you (selected|answered|chose|checked)|["\u201c'\u2018])|other\W*$)/i.test(title)) return false;
+  if (/^\W*(optional\W+)?if so\b/i.test(title)) return /^(no|false|none)\b/i.test(answerAbove);
+  return !answerAbove.split(/\s*[;,]\s*/).some((a) => containsWord(title, a) || containsWord(title, /^(yes|no|other)\b/i.exec(a)?.[0] ?? ''));
+}
+
 const OWNER_RE = new RegExp(
   [
     'certif(y|ies)\\b', 'attest', 'acknowledg', 'i (have read|agree|consent|understand|accept|authorize)\\b', 'agree to', '\\bconsent',

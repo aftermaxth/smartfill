@@ -257,6 +257,8 @@ function headingBefore(el: Element): string {
 }
 
 export interface SensedField {
+  /** The user's country (My info), for a phone question with a list of dialing codes. */
+  phoneCountryName?: string;
   ir: FieldIR;
   el: Element;       // primary driver target (wrapper for math/radiogroup)
   anchor: Element;   // visible box for geometry & highlight
@@ -1257,7 +1259,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     const phoneCountry = phoneCountryEl
       ? phoneCountryEl instanceof HTMLSelectElement
         ? norm(phoneCountryEl.selectedOptions[0]?.textContent || phoneCountryEl.value)
-        : norm(phoneCountryEl.textContent) || norm(phoneCountryEl.getAttribute('aria-label'))
+        : norm(phoneCountryEl.textContent) || norm(phoneCountryEl.getAttribute('aria-label')) || 'none picked'
       : undefined;
     const rawPrompt = promptContext(anchor, groupEls, parts.human.length > 0);
     const secHead = sectionHeading(anchor);

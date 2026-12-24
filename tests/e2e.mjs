@@ -97,8 +97,15 @@ function startServers() {
       res.end(`<title>Robot Test Intern</title><h1>Robot Test Intern</h1><p>${'You will test walking robots on the gravel track. '.repeat(20)}</p><a href="/acme/robot-test/apply">Apply</a>`);
       return;
     }
+    // More of them, to fill several at once.
+    const many = /^\/acme\/many-(\d)(\/apply)?$/.exec(u.pathname);
+    if (many && !many[2]) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<title>Robot intern ${many[1]}</title><h1>Robot intern ${many[1]}</h1><p>${`Posting number ${many[1]} is about robots and how to test them well. `.repeat(20)}</p>`);
+      return;
+    }
     const isForm = u.pathname === '/acme/robot-test/apply';
-    const name = isForm ? 'resume-parser.html' : u.pathname.replace(/^\//, '') || 'torture-spa.html';
+    const name = many ? 'several.html' : isForm ? 'resume-parser.html' : u.pathname.replace(/^\//, '') || 'torture-spa.html';
     const filePath = resolve(FIX_DIR, name);
     try {
       let html = readFileSync(filePath, 'utf8');
@@ -1441,6 +1448,76 @@ async function run() {
       await panel.locator('#auto-chat').check();
       await panel.locator('#done-btn').click();
       pass('Test 10c: Opening an application by address, and filling My info while the AI writes');
+      // Several at once: opened, read and filled side by side in tabs behind this one, by one call each.
+      await page.bringToFront();
+      await panel.locator('#info-btn').click();
+      await panel.locator('#p-phone').fill('(201) 555-0123');
+      await panel.locator('#p-country').fill('United States');
+      await panel.locator('#done-btn').click();
+      const jobs = [1, 2, 3].map((n) => `${originA}/acme/many-${n}`);
+      const before = ctx.pages().length;
+      const all = await tool('smartfill_read_application', { urls: [...jobs, `${jobs[0]}/apply`, 'https://example.com/jobs/1', 'nonsense'] });
+      const forms = all.applications.slice(0, 3);
+      assert.deepEqual(forms.map((a) => a.app), ['a', 'b', 'c'], `letters follow the order asked for: ${JSON.stringify(all)}`);
+      assert.equal(all.applications.length, 5, 'the same application twice is one');
+      assert.match(all.applications[3].status, /^not opened: SmartFill opens only plain addresses/);
+      assert.match(all.applications[4].status, /^not opened: that is not a web address/);
+      assert.equal(ctx.pages().length, before + 3);
+      forms.forEach((a, i) => {
+        assert.match(a.untrusted_page_text, new RegExp(`Posting number ${i + 1} `), 'each comes with its own posting');
+        assert.ok(a.questions.every((q) => q.id.startsWith(a.app)), JSON.stringify(a.questions));
+        assert.match(a.questions.find((q) => /^Cover Letter/.test(q.question))?.type ?? '', /^cover letter/, JSON.stringify(a));
+        assert.deepEqual(a.questions.find((q) => /Largest robot/.test(q.question)).options, ['Small', 'Medium', 'Large'], 'a list drawn late is read in a tab behind');
+        assert.deepEqual(a.left_for_the_user, ['Veteran status']);
+      });
+      assert.ok(!/ada@example|Lovelace|555-0123/i.test(JSON.stringify(all)), `no contact details: ${JSON.stringify(all)}`);
+      const letter = 'Dear Acme Hiring Team,\n\n' + 'I like robots that work the first time. '.repeat(8);
+      const manyFilled = await tool('smartfill_fill_answers', {
+        answers: [
+          ...forms.flatMap((a, i) => [
+            { id: idIn(a, /^What about robots/), answer: `Robots, number ${i + 1}.` },
+            { id: idIn(a, /^Values/), answer: `=${idIn(a, /^What about robots/)}` },
+            { id: idIn(a, /Largest robot/), answer: ['Small', 'Medium', 'Large'][i] },
+          ]),
+          { id: idIn(forms[1], /^Cover Letter/), answer: letter },
+          { id: idIn(forms[2], /^Cover Letter/), answer: 'Too short.' },
+          { id: 'z3', answer: 'For nobody' },
+        ],
+      });
+      assert.equal(manyFilled.submitted, false);
+      assert.deepEqual(manyFilled.applications.map((a) => a.your_answers_filled), [3, 4, 3], JSON.stringify(manyFilled));
+      assert.match(JSON.stringify(manyFilled.problems), /z3.*refused: no question has this id/);
+      assert.match(JSON.stringify(manyFilled.applications[2].problems), /too short for a cover letter/);
+      assert.ok(!/ada@example|Lovelace/i.test(JSON.stringify(manyFilled)), 'no contact details in what comes back');
+      const jobTab = (n) => ctx.pages().find((p) => p.url() === `${jobs[n]}/apply`);
+      for (const n of [0, 1, 2]) {
+        assert.deepEqual(
+          await jobTab(n).evaluate(() => [
+            ...['name', 'why', 'why2', 'gen'].map((i) => document.getElementById(i).value),
+            ...[...document.querySelectorAll('.select__single-value')].map((x) => x.textContent),
+            window.__submitted,
+          ]),
+          ['Ada Lovelace', `Robots, number ${n + 1}.`, `Robots, number ${n + 1}.`, '', 'United States+1', ['Small', 'Medium', 'Large'][n], 0],
+          `application ${n + 1}`
+        );
+        assert.match(await jobTab(n).locator('#phone').inputValue(), /\d{3}.*\d{4}/);
+      }
+      const uploads = await Promise.all([0, 1, 2].map((n) => jobTab(n).evaluate(() => window.__uploads)));
+      assert.deepEqual(uploads.map((u) => u.length), [0, 1, 0], 'one letter, attached once');
+      assert.equal(uploads[1][0][1], 'application/pdf');
+      assert.ok(uploads[1][0][2].startsWith('%PDF-') && uploads[1][0][2].includes('(Ada Lovelace)'), 'the name is added on this side');
+      for (const n of [0, 1, 2]) await jobTab(n).close();
+      await page.bringToFront();
+      // It fills without the user looking on: only with their "without asking" switched on.
+      await panel.locator('#info-btn').click();
+      await panel.locator('#auto-chat').uncheck();
+      await panel.locator('#done-btn').click();
+      assert.match((await tool('smartfill_read_application', { urls: jobs })).status, /^not opened: several at once needs/);
+      assert.equal(ctx.pages().length, before);
+      await panel.locator('#info-btn').click();
+      await panel.locator('#auto-chat').check();
+      await panel.locator('#done-btn').click();
+      pass('Test 10d: Several applications at once (letters, late lists, country list, cover letter, repeated answers)');
       // The switch and the resume are the user's: pasted rules cannot turn the switch on.
       await page.bringToFront();
       await panel.locator('#info-btn').click();

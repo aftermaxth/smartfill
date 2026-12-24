@@ -350,7 +350,8 @@ export function resolveField(
         const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
         if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(value))) continue;
         if (!fitsOptions(field, cr.rule, value)) continue;
-        return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf };
+        const country = cr.rule.key === 'phone' && field.phoneCountry ? config.profile?.country : undefined;
+        return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf, ...(country ? { country } : {}) };
       }
     }
     return null;

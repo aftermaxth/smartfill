@@ -239,6 +239,7 @@ import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './type
 
         const target = liveTarget(f);
         wroteTo.set(f.ir.id, target.el);
+        target.phoneCountryName = item.country;
         const res = await applyDriver(target, item.value, item.type);
         if (res.ok) {
           setOutline(target.anchor, '2px solid #2e9e5b');

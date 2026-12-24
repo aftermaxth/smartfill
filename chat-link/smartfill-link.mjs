@@ -471,7 +471,8 @@ async function viaOwner(name, args) {
    Chat side: MCP (JSON-RPC 2.0, newline-delimited over stdio)
    ========================================================================= */
 
-const FIELD_ID = { type: 'string', pattern: '^[0-9]{1,4}:sf_[0-9]{1,5}$', maxLength: 16 };
+// 0:sf_12, or a12 when several applications were read at once (question 12 of application a)
+const FIELD_ID = { type: 'string', pattern: '^([0-9]{1,4}:sf_[0-9]{1,5}|[a-z]{1,2}([0-9]{1,4}[.])?[0-9]{1,5})$', maxLength: 16 };
 
 // Kept short on purpose: the chat AI is sent this tool list on every turn.
 const TOOLS = [
@@ -486,6 +487,13 @@ const TOOLS = [
         all: { type: 'boolean', description: 'Every question, with status.' },
         posting: { type: 'boolean', description: 'Up to 8,000 characters of page text.' },
         url: { type: 'string', maxLength: 500, description: 'Open this posting or form first and start on it.' },
+        urls: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 10,
+          items: { type: 'string', maxLength: 500 },
+          description: 'Open and read several side by side; then answer all of them in one smartfill_fill_answers call.',
+        },
       },
       additionalProperties: false,
     },
@@ -494,8 +502,8 @@ const TOOLS = [
     name: 'smartfill_fill_answers',
     description:
       'Propose answers by question id; the user approves them in the SmartFill panel, then they are filled and ' +
-      "checked. Use a listed option exactly, YYYY-MM-DD for dates, true/false for one checkbox. Skip what you're " +
-      'unsure of; no secrets.',
+      "checked. Use a listed option exactly, YYYY-MM-DD for dates, true/false for one checkbox, \"=ID\" to repeat " +
+      "another answer of this call. Skip what you're unsure of; no secrets.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -645,7 +653,7 @@ async function handle(msg) {
           const out = listening ? await callPanel(name.replace(/^smartfill_/, ''), args) : await viaOwner(name, args);
           const content = [{ type: 'text', text: JSON.stringify(out) }];
           // Anything carrying page text (questions, options, the page itself) gets the untrusted-data note.
-          if (out && typeof out === 'object' && 'questions' in out) {
+          if (out && typeof out === 'object' && ('questions' in out || 'applications' in out)) {
             content.unshift({ type: 'text', text: UNTRUSTED_NOTE });
           }
           result = { content };

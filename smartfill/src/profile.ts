@@ -86,7 +86,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     label: 'Country',
     group: 'Contact',
     match: '^(select |your |which )?country\\b|country\\s*/\\s*region|country of residence|country of work|\\bcountry\\b(?!\\s*(code|of\\s+citizenship|citizenship|where))',
-    excludeMatch: '\\b(citizenship|phone\\s*country\\s*code|dial\\s*code|authorized|legally|eligible|permitted|allowed|sponsor|job is located|position is located)\\b',
+    excludeMatch: '\\b(citizens?|citizenship|phone\\s*country\\s*code|dial\\s*code|authorized|legally|eligible|permitted|allowed|sponsor|job is located|position is located)\\b',
     placeholder: 'e.g. United States',
   },
   { key: 'city', label: 'City', group: 'Contact', match: '\\bcity\\b|location|where are you (based|located)', placeholder: 'e.g. Hoboken, NJ',

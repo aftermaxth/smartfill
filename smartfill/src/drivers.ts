@@ -103,7 +103,16 @@ function tryBeforeInput(el: Element, text: string, inputType = 'insertText'): vo
 }
 
 function focusEl(el: Element): void {
-  if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+  if (!(el instanceof HTMLElement)) return;
+  let told = false;
+  const heard = () => (told = true);
+  el.addEventListener('focus', heard, { once: true });
+  el.focus({ preventScroll: true });
+  el.removeEventListener('focus', heard);
+  // Chrome moves the focus in a page behind others, but does not tell the page: dropdowns that open on focus wait for it.
+  if (told || document.hasFocus()) return;
+  el.dispatchEvent(new FocusEvent('focus'));
+  el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
 }
 
 const COMBO_OPT_SEL = '[role="option"], [role="menuitem"], [data-option], .select__option';
@@ -115,19 +124,23 @@ function visibleComboOptions(scopeRoot?: Element | null): Element[] {
   return comboOptionsIn(scopeRoot).filter((o) => !shownBefore?.has(o));
 }
 
+/** "No options", "Loading...": what a list says while its choices are on their way, not a choice. */
+const isNotice = (o: Element): boolean =>
+  /no-options|menu-notice|loading/i.test(o.getAttribute('class') ?? '') || /^(no (options|results|matches)( found)?|loading|searching)\W*$/i.test(norm(o.textContent));
+
 function comboOptionsIn(scopeRoot?: Element | null): Element[] {
   const raw = (
     scopeRoot
       ? [...scopeRoot.querySelectorAll(COMBO_OPT_SEL)]
       : queryAllDeep(COMBO_OPT_SEL)
-  ).filter(isBoxVisible);
+  ).filter((o) => isBoxVisible(o) && !isNotice(o));
   const leaf = raw.filter((o) => !raw.some((other) => other !== o && o.contains(other)));
   if (leaf.length) return leaf;
   const fb = (
     scopeRoot
       ? [...scopeRoot.querySelectorAll('[class*="option"]')]
       : queryAllDeep('[class*="option"]')
-  ).filter(isBoxVisible);
+  ).filter((o) => isBoxVisible(o) && !isNotice(o));
   // A form's own radio buttons and checkboxes are often called "option" too: those belong to other questions.
   const list = fb.filter((o) => !o.closest('label') && !o.matches('input, select, textarea') && !o.querySelector('input, select, textarea, label'));
   return list.filter((o) => !list.some((other) => other !== o && o.contains(other)));
@@ -261,19 +274,23 @@ function readMath(f: SensedField): string {
   return norm((f.el as HTMLInputElement).value ?? '');
 }
 
-async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void> {
+/** +1 is the code of two dozen countries: the country in My info says which. */
+function pickDial(texts: string[], dial: string, country?: string): number {
+  const mine = texts.flatMap((t, i) => (new RegExp(`(^|\\D)${escapeRe(dial)}(\\D|$)`).test(t) ? [i] : []));
+  const byName = country ? pickOptionMatch(mine.map((i) => texts[i]!), country) : { error: '' };
+  if ('index' in byName) return mine[byName.index]!;
+  const pick = pickOptionMatch(texts, dial);
+  return 'index' in pick ? pick.index : -1;
+}
+
+async function applyPhoneCountry(countryEl: Element, dial: string, country?: string): Promise<void> {
   const shown = norm(countryEl.textContent);
   const esc = escapeRe(dial);
   if (new RegExp(`(^|\\D)${esc}(\\D|$)`).test(shown)) return;
   if (countryEl instanceof HTMLSelectElement) {
     const opts = [...countryEl.options].filter((o) => !o.disabled);
-    const pick = pickOptionMatch(
-      opts.map((o) => norm(o.text)),
-      dial
-    );
-    if ('index' in pick) {
-      setNativeValue(countryEl, opts[pick.index]!.value);
-    }
+    const at = pickDial(opts.map((o) => norm(o.text)), dial, country);
+    if (at >= 0) setNativeValue(countryEl, opts[at]!.value);
     return;
   }
   const trigger = countryEl as HTMLElement;
@@ -282,20 +299,27 @@ async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void
   if (!sendsForm(trigger)) trigger.click?.();
   await sleep(20);
   const scope = trigger.closest('.iti__country-container, .iti, .phone, .select__container');
-  const opts = visibleComboOptions(scope);
+  let opts = visibleComboOptions(scope);
+  if (!opts.length) emitKeys(trigger.querySelector('input') ?? trigger, 'ArrowDown');
+  for (const end = performance.now() + 800; !(opts = visibleComboOptions(scope)).length && performance.now() < end; ) await nap(30);
   if (!opts.length) return;
-  const pick = pickOptionMatch(
-    opts.map((o) => norm(o.textContent)),
-    dial
-  );
-  if ('index' in pick) {
-    const hit = opts[pick.index]!;
+  const at = pickDial(opts.map((o) => norm(o.textContent)), dial, country);
+  if (at >= 0) {
+    const hit = opts[at]!;
     hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     if (!sendsForm(hit)) (hit as HTMLElement).click?.();
     await sleep(20);
   } else {
     trigger.dispatchEvent(new KeyboardEvent('Escape', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   }
+}
+
+/** Is this inside something laid over the page, like an open menu? */
+function floats(el: Element): boolean {
+  for (let cur: Element | null = el, i = 0; cur && i < 5; cur = cur.parentElement, i++) {
+    if (/^(absolute|fixed)$/.test(getComputedStyle(cur).position)) return true;
+  }
+  return false;
 }
 
 /** Pick one choice in a dropdown: open it, find the option, click it (never a button that sends the form). */
@@ -305,7 +329,12 @@ async function writeComboOne(f: SensedField, val: string): Promise<string | void
   shownBefore = isOpen
     ? null
     : // A menu left open is still this dropdown's: only other questions' buttons and labels are ruled out.
-      new Set(queryAllDeep('button[data-option], button[class*="option"], label[class*="option"], [aria-pressed]').filter((o) => isBoxVisible(o) && !box.contains(o) && !o.closest('[role="listbox"], [role="menu"]')));
+      // So is any text that only has "option" in its class ("autofill-options" in a page header), unless it floats like a menu.
+      new Set(
+        queryAllDeep('[class*="option"], button[data-option], [aria-pressed]').filter(
+          (o) => isBoxVisible(o) && !box.contains(o) && !o.closest('[role="listbox"], [role="menu"]') && (o.matches('button, label, [aria-pressed]') || !floats(o))
+        )
+      );
   try {
     return await pickInCombo(f, val);
   } finally {
@@ -811,7 +840,7 @@ const DRIVERS: Driver[] = [
       if (f.phoneCountryEl) {
         const m = /^(\+\d{1,3})\s+(.+)$/.exec(val.trim());
         if (m) {
-          await applyPhoneCountry(f.phoneCountryEl, m[1]!);
+          await applyPhoneCountry(f.phoneCountryEl, m[1]!, f.phoneCountryName);
           targetVal = m[2]!;
         }
       }

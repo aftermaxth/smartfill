@@ -91,6 +91,8 @@ export interface FillPlanItem {
   confidence: number;
   /** Replace what is in the field: the site wrote it there itself (from an uploaded resume), not the user. */
   overwrite?: boolean;
+  /** For a phone number: the user's country, to tell apart countries that share a dialing code. */
+  country?: string;
 }
 
 /** The resume the user keeps in My info, attached to resume upload fields. Never sent to an AI. */

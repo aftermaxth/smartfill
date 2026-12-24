@@ -15,7 +15,7 @@ import {
   looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
-  contextBeyond, postingOnly, isResumeField,
+  contextBeyond, followUpIsMoot, isLetterField, postingOnly, isResumeField,
   needsOwner,
   norm,
   signatureOf,
@@ -24,6 +24,7 @@ import {
 } from '../smartfill/src/shared.ts';
 import { containsWord, pickOptionMatch } from '../smartfill/src/shared.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields } from '../smartfill/src/profile.ts';
+import { letterPdf } from '../smartfill/src/letter.ts';
 import type { Config, FieldIR, SiteMemoryMap } from '../smartfill/src/types.ts';
 
 const baseField = (over: Partial<FieldIR> = {}): FieldIR => {
@@ -615,6 +616,45 @@ test('remapFieldIds follows a question to its new id and never guesses (3.4.1)',
   assert.equal(more.size, 0);
   // Never across frames.
   assert.equal(remapFieldIds([f('0:sf_0', 'q')], [f('3:sf_0', 'q')]).size, 0);
+});
+
+test('isLetterField: the cover letter upload only', () => {
+  const f = (label: string, extra = {}) => isLetterField({ kind: 'file', protected: false, label, ...extra });
+  assert.equal(f('Attach | Cover Letter*'), true);
+  assert.equal(f('Cover letter'), true);
+  assert.equal(f('Resume/CV | Cover letter below'), false, 'the resume upload next to it');
+  assert.equal(f('Transcript'), false);
+  assert.equal(f('Cover letter', { kind: 'textarea' }), false);
+  assert.equal(f('Cover letter', { protected: true }), false);
+});
+
+test('followUpIsMoot: a follow-up is dropped only when the answer above rules it out', () => {
+  const other = 'If you selected Other, please specify below:';
+  assert.equal(followUpIsMoot(other, 'Bachelor\u2019s degree'), true);
+  assert.equal(followUpIsMoot(other, 'Fair; Other'), false);
+  assert.equal(followUpIsMoot(other, 'Other - Research'), false);
+  assert.equal(followUpIsMoot(other, ''), false, 'nothing is known about the answer above');
+  assert.equal(followUpIsMoot('If yes, what type of sponsorship?', 'No'), true);
+  assert.equal(followUpIsMoot('If yes, what type of sponsorship?', 'Yes'), false);
+  assert.equal(followUpIsMoot('If so, where?', 'No'), true);
+  assert.equal(followUpIsMoot('If so, where?', 'Hoboken'), false);
+  assert.equal(followUpIsMoot('What degree are you pursuing?', 'No'), false, 'not a follow-up');
+});
+
+test('letterPdf: one page, valid offsets, the text of the letter and nothing else', () => {
+  const head = { name: 'Ada Lovelace', contact: 'Hoboken, NJ | ada@example.com', date: 'December 24, 2026' };
+  const file = letterPdf('Dear Acme Hiring Team,\n\nI build (and break) robots \u2014 \u201cwell\u201d. ' + 'More words here. '.repeat(40) + '\n\nSincerely,\nAda Lovelace', head, 'L.pdf')!;
+  const pdf = Buffer.from(file.data, 'base64').toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-1.4') && pdf.endsWith('%%EOF\n'));
+  for (let n = 1; n <= 5; n++) {
+    const at = Number(/\d{10}/.exec(pdf.split('xref\n')[1]!.split('\n')[n + 1]!)![0]);
+    assert.ok(pdf.startsWith(`${n} 0 obj`, at), `object ${n} is where the table says`);
+  }
+  assert.equal(Number(/startxref\n(\d+)/.exec(pdf)![1]), pdf.indexOf('xref\n'));
+  assert.equal(Number(/\/Length (\d+)/.exec(pdf)![1]), pdf.split('stream\n')[1]!.length - '\nend'.length);
+  assert.equal(pdf.split('(Sincerely,)').length, 2, 'the sign-off is there once');
+  assert.ok(pdf.includes('\\050and break\\051') && pdf.includes('\\223well\\224'), 'brackets and curly quotes are written safely');
+  assert.equal(letterPdf('Too long. '.repeat(1500), head, 'L.pdf'), null);
 });
 
 test('isResumeField: the resume upload only, never a cover letter or an autofill helper', () => {
