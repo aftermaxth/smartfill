@@ -927,6 +927,46 @@ async function run() {
       assert.equal(msRes.results.find((r) => r.id === msQ.id)?.result, 'filled', JSON.stringify(msRes.results));
       assert.deepEqual(await page.locator('.select__multi-value__label').allTextContents(), ['Python', 'Rust']);
 
+      // 3.4.1: a Yes that opens a follow-up question renumbers the fields after it. Approved answers follow their
+      // question; the essay must not land in the new box on the next fill (Gemini feasibility study, fill_failed).
+      await page.setContent(`<form onsubmit="event.preventDefault()">
+        <label for="mv">Robot moves allowed?</label><select id="mv"><option value=""></option><option>Yes</option><option>No</option></select>
+        <div id="cityBox" style="display:none"><label for="rc">Robot home planet</label><input id="rc"></div>
+        <label for="re">Robot essay</label><textarea id="re"></textarea>
+        <label for="rn">Robot nickname</label><input id="rn">
+      </form>
+      <script>document.getElementById('mv').addEventListener('change', (e) => {
+        document.getElementById('cityBox').style.display = e.target.value === 'Yes' ? '' : 'none';
+      });</script>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Robot essay'), null, { timeout: 10000 });
+      const mvView = await tool('smartfill_read_application');
+      const mvQ = (q) => mvView.questions.find((x) => x.question === q);
+      assert.ok(!mvQ('Robot home planet'), 'the follow-up is hidden at first');
+      const essayText = 'I would like to build careful robots.';
+      const mvCall = tool('smartfill_fill_answers', {
+        answers: [{ id: mvQ('Robot moves allowed?').id, answer: 'Yes' }, { id: mvQ('Robot essay').id, answer: essayText }],
+        remember: false,
+      });
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      const mvRes = await mvCall;
+      assert.equal(mvRes.results.find((r) => r.id === mvQ('Robot essay').id)?.result, 'filled', JSON.stringify(mvRes.results));
+      assert.equal(await page.locator('#rc').isVisible(), true, 'Yes opened the follow-up');
+      // Another answer is approved: that fill re-applies everything approved so far.
+      const mvView2 = await tool('smartfill_read_application');
+      const nick = mvView2.questions.find((x) => x.question === 'Robot nickname');
+      assert.ok(nick && mvView2.questions.some((x) => x.question === 'Robot home planet'), JSON.stringify(mvView2.questions));
+      const nickCall = tool('smartfill_fill_answers', { answers: [{ id: nick.id, answer: 'Bolt' }], remember: false });
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      await nickCall;
+      assert.equal(await page.locator('#rc').inputValue(), '', 'the essay did not move into the new question');
+      assert.equal(await page.locator('#re').inputValue(), essayText);
+      assert.equal(await page.locator('#rn').inputValue(), 'Bolt');
+      assert.equal(await page.locator('#mv').inputValue(), 'Yes');
+
 
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;

@@ -13,7 +13,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, DATE_PART_RE } from './shared.ts';
+import { assertFreeTierModel, checkProposal, cleanText, DATE_PART_RE, remapFieldIds } from './shared.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, SiteMemoryMap } from './types.ts';
 
 /* =========================================================================
@@ -42,6 +42,29 @@ const aiDrafts = new Set<string>();
 /** Gap questions Gemini already looked at on this page (so SmartFill doesn't keep offering AI for them). */
 const aiTried = new Set<string>();
 let lastOutcomes: Record<string, FillOutcome> = {};
+
+/**
+ * Field ids are positions on the page, so a question that appears or goes away (a Yes that opens a
+ * follow-up) renumbers the ones after it. Move the answers typed or approved here to the id their
+ * question has now; an answer whose question can no longer be told apart is dropped, never moved
+ * onto another question.
+ */
+function followRenumbering(moved: Map<string, string>): void {
+  const old = { ...overrides };
+  for (const k of Object.keys(overrides)) delete overrides[k];
+  for (const [k, v] of Object.entries(old)) {
+    const to = moved.get(k);
+    if (to !== undefined) overrides[to] = v;
+  }
+  for (const set of [aiDrafts, aiTried]) {
+    const ids = [...set];
+    set.clear();
+    for (const id of ids) {
+      const to = moved.get(id);
+      if (to !== undefined) set.add(to);
+    }
+  }
+}
 let linkStatus: LinkStatus = 'off';
 const IN_POPUP = document.body.classList.contains('popup');
 let link: ChatLink | null = null;
@@ -71,6 +94,8 @@ interface ReviewDecision {
   skipped: Set<string>;
   /** Questions whose answer from this call was replaced by a newer proposal before the user decided. */
   replaced?: Set<string>;
+  /** Where each proposed question's id went when filling renumbered the page (see followRenumbering). */
+  moved?: Map<string, string>;
 }
 /** One call waiting on the review: the questions it proposed answers for, and whether it sent notes. */
 interface ReviewWaiter {
@@ -87,7 +112,8 @@ function settleWaiters(
   r: NonNullable<typeof review>,
   status: ReviewDecision['status'],
   edited = new Set<string>(),
-  skipped = new Set<string>()
+  skipped = new Set<string>(),
+  moved?: Map<string, string>
 ): void {
   for (const w of r.waiters) {
     const replaced = new Set(
@@ -96,7 +122,7 @@ function settleWaiters(
         return it !== undefined && it.token !== undefined && it.token !== w.token;
       })
     );
-    w.resolve({ status, edited, skipped, replaced });
+    w.resolve({ status, edited, skipped, replaced, moved });
   }
 }
 /** The hero asks for first-use consent before anything goes to Gemini. */
@@ -789,15 +815,16 @@ async function scan(tabId?: number): Promise<void> {
       consentAsk = false;
       if (review?.items.some((i) => i.fieldId)) expireReview('The page changed, so the suggested answers were dropped.');
     } else {
-      // Same page: keep outcomes only for fields that still look the same.
+      // Same page: answers follow their question to its new id; outcomes are kept only for
+      // fields that still look the same.
       const sig = new Map(res.fields.map((f) => [f.id, f.signature]));
-      for (const prev of currentScan?.fields ?? []) {
-        if (sig.get(prev.id) !== prev.signature) {
-          delete overrides[prev.id];
-          delete lastOutcomes[prev.id];
-          aiDrafts.delete(prev.id);
-          aiTried.delete(prev.id);
-        }
+      const moved = remapFieldIds(currentScan?.fields ?? [], res.fields);
+      followRenumbering(moved);
+      const outcomes = lastOutcomes;
+      lastOutcomes = {};
+      for (const [id, o] of Object.entries(outcomes)) {
+        const to = moved.get(id);
+        if (to !== undefined) lastOutcomes[to] = { ...o, id: to };
       }
       if (review) {
         review.items = review.items.filter((i) => !i.fieldId || sig.get(i.fieldId) === i.signature);
@@ -824,7 +851,9 @@ async function scan(tabId?: number): Promise<void> {
   renderFields();
 }
 
-async function run(dryRun: boolean): Promise<void> {
+/** Fills the page. Returns where each field id went (filling can renumber the page), or nothing on an error. */
+async function run(dryRun: boolean): Promise<Map<string, string> | undefined> {
+  let moved: Map<string, string> | undefined;
   try {
     const res = await applyTab(runtimeConfig(), currentMemory, {
       tabId: currentScan?.tabId,
@@ -833,8 +862,14 @@ async function run(dryRun: boolean): Promise<void> {
       overrides,
       baseScan: currentScan,
     });
-    const before = new Set(Object.values(lastOutcomes).filter((o) => o.status === 'verified').map((o) => o.id));
+    moved = res.moved;
+    const before = new Set(
+      Object.values(lastOutcomes)
+        .filter((o) => o.status === 'verified')
+        .flatMap((o) => (res.moved.has(o.id) ? [res.moved.get(o.id)!] : []))
+    );
     currentScan = res.scan;
+    followRenumbering(res.moved);
     lastOutcomes = Object.fromEntries(res.outcomes.filter((o) => o.status !== 'preview').map((o) => [o.id, o]));
     const newlyFilled = res.outcomes.filter((o) => o.status === 'verified' && !before.has(o.id)).length;
     const count = (st: FillOutcome['status']) => res.outcomes.filter((o) => o.status === st).length;
@@ -860,6 +895,7 @@ async function run(dryRun: boolean): Promise<void> {
     setStatus(msg, 'error');
   }
   renderFields();
+  return moved;
 }
 
 /** Answer typed in the panel: remember it for this question everywhere, then fill it. */
@@ -943,19 +979,21 @@ async function approveReview(): Promise<void> {
     persist(true);
     syncAdvanced();
   }
-  if (toFill) await withBusy('go', 'Filling...', () => run(false));
+  let moved: Map<string, string> | undefined;
+  if (toFill) moved = await withBusy('go', 'Filling...', () => run(false));
   else {
     setStatus(notes ? 'Notes saved.' : 'Nothing to fill.', 'ok');
     renderFields();
   }
+  // Filling can renumber the page: each answer is looked up under the id its question has now.
   // Remember only answers that really went in: a date or number the page rejected must not come back next time.
-  const verified = toSave.filter(([id]) => lastOutcomes[id]?.status === 'verified');
+  const verified = toSave.filter(([id]) => outcomeOf(id, moved)?.status === 'verified');
   if (verified.length) saveAnswers(verified.map(([, q, v]) => [q, v]));
-  settleWaiters(r, 'approved', edited, skipped);
+  settleWaiters(r, 'approved', edited, skipped, moved);
   // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
   if (r.source === 'chat' && !r.waiters.length) {
     const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
-    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped })];
+    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped, moved })];
   }
 }
 
@@ -1231,9 +1269,16 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
 }
 
 /** How each approved chat answer turned out on the page. */
+/** The outcome for a question known by an id from before a fill that may have renumbered the page. */
+function outcomeOf(id: string, moved?: Map<string, string>): FillOutcome | undefined {
+  if (!moved) return lastOutcomes[id];
+  const to = moved.get(id);
+  return to === undefined ? undefined : lastOutcomes[to];
+}
+
 function chatResults(ids: string[], decision: ReviewDecision): Record<string, string>[] {
   return ids.map((id) => {
-    const o = lastOutcomes[id];
+    const o = outcomeOf(id, decision.moved);
     return {
       id,
       result: decision.replaced?.has(id)

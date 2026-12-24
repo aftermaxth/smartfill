@@ -254,6 +254,37 @@ export function signatureOf(ir: Pick<FieldIR, 'kind' | 'label' | 'prefix' | 'suf
 
 export const memoryKey = (origin: string, sig: string): string => `${origin}::${sig}`;
 
+/**
+ * Field ids are positions (sf_0, sf_1, ...), so a question that appears or goes away renumbers
+ * the ones after it. This maps each old id to the id the same question has now, matching by
+ * signature within a frame. Look-alike questions (rows of a grid that share one label) are
+ * matched in page order, and only while their number is unchanged. Questions that are gone, or
+ * whose look-alikes were added or removed, are left out: an answer is dropped, never moved onto
+ * another question.
+ */
+export function remapFieldIds(
+  prev: { id: string; signature: string }[],
+  next: { id: string; signature: string }[]
+): Map<string, string> {
+  const group = (list: { id: string; signature: string }[]) => {
+    const m = new Map<string, string[]>();
+    for (const f of list) {
+      const frame = f.id.includes(':') ? f.id.slice(0, f.id.indexOf(':')) : '';
+      const key = `${frame}|${f.signature}`;
+      m.set(key, [...(m.get(key) ?? []), f.id]);
+    }
+    return m;
+  };
+  const out = new Map<string, string>();
+  const after = group(next);
+  for (const [key, olds] of group(prev)) {
+    const news = after.get(key) ?? [];
+    if (olds.length !== news.length) continue;
+    olds.forEach((id, i) => out.set(id, news[i]!));
+  }
+  return out;
+}
+
 export function valuesEquivalent(a: string, b: string, kind: FieldIR['kind']): boolean {
   const na = norm(a);
   const nb = norm(b);

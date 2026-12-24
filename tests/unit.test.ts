@@ -8,6 +8,7 @@ import {
   expandTemplate,
   FREE_TIER_MODELS,
   memoryKey,
+  remapFieldIds,
   PROTECTED_RE,
   ctaRole,
   looksLikeEarlierStep,
@@ -555,4 +556,61 @@ test('"How did you hear about us? (LinkedIn, Company website)" asks for a source
   // More wordings (R2-20).
   for (const q of ['Source', 'Recruiting channel', 'How did you discover this role?']) assert.equal(value(field(q)), 'LinkedIn', q);
   for (const q of ['Homepage', 'Personal link']) assert.equal(value(field(q)), 'https://sam.test', q);
+});
+
+test("A reference's or manager's name, email and phone never get the user's own (3.4.1)", () => {
+  const cfg = effectiveConfig({
+    vars: {},
+    rules: [],
+    profile: { firstName: 'Sam', lastName: 'Lee', email: 'sam@example.test', phone: '555-0100', linkedin: 'https://linkedin.com/in/sam' },
+  });
+  const field = (label: string, prompt = ''): FieldIR => ({
+    id: 'f', kind: 'input', label, prefix: '', suffix: '', prompt, value: '', required: false, protected: false, signature: label,
+  });
+  const value = (f: FieldIR) => resolveField(f, 'https://jobs.example', cfg, {})?.value;
+  for (const q of [
+    'Current manager reference (name & email)',
+    'Current manager reference (name & phone)',
+    "Manager's email",
+    'Supervisor phone',
+    'Reference 1 email',
+    "Referrer's email",
+    'Email of the employee who referred you',
+    'Emergency contact phone',
+    'Reference LinkedIn',
+  ]) assert.equal(value(field(q)), undefined, q);
+  // A references section makes its plain "Email" and "Phone" boxes someone else's too.
+  assert.equal(value(field('Email', 'References — Reference 1')), undefined);
+  // The user's own boxes still fill.
+  assert.equal(value(field('Email')), 'sam@example.test');
+  assert.equal(value(field('Email address', 'Contact information')), 'sam@example.test');
+  assert.equal(value(field('Phone number')), '555-0100');
+  assert.equal(value(field('First name')), 'Sam');
+  assert.equal(value(field('LinkedIn profile')), 'https://linkedin.com/in/sam');
+  assert.equal(value(field('Preferred email')), 'sam@example.test');
+});
+
+test('remapFieldIds follows a question to its new id and never guesses (3.4.1)', () => {
+  const f = (id: string, signature: string) => ({ id, signature });
+  // "Which city?" appeared above the essay: the essay moved from sf_2 to sf_3.
+  const before = [f('0:sf_0', 'relocate'), f('0:sf_1', 'sponsor'), f('0:sf_2', 'essay')];
+  const after = [f('0:sf_0', 'relocate'), f('0:sf_1', 'city'), f('0:sf_2', 'sponsor'), f('0:sf_3', 'essay')];
+  const m = remapFieldIds(before, after);
+  assert.equal(m.get('0:sf_0'), '0:sf_0');
+  assert.equal(m.get('0:sf_1'), '0:sf_2');
+  assert.equal(m.get('0:sf_2'), '0:sf_3');
+  // A question that went away maps nowhere.
+  assert.equal(remapFieldIds(after, before).get('0:sf_1'), undefined);
+  // Grid rows that share one label and all moved down: matched in page order, not by id.
+  const grid = remapFieldIds(
+    [f('0:sf_0', 'row'), f('0:sf_1', 'row')],
+    [f('0:sf_0', 'new'), f('0:sf_1', 'row'), f('0:sf_2', 'row')]
+  );
+  assert.equal(grid.get('0:sf_0'), '0:sf_1');
+  assert.equal(grid.get('0:sf_1'), '0:sf_2');
+  // A look-alike row was added: no way to tell which is which, so none is kept.
+  const more = remapFieldIds([f('0:sf_0', 'row')], [f('0:sf_0', 'row'), f('0:sf_1', 'row')]);
+  assert.equal(more.size, 0);
+  // Never across frames.
+  assert.equal(remapFieldIds([f('0:sf_0', 'q')], [f('3:sf_0', 'q')]).size, 0);
 });

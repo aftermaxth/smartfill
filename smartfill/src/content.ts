@@ -1,6 +1,6 @@
 import { applyDriver } from './drivers.ts';
 import { inspectDom, sensePage, type SenseResult } from './sense.ts';
-import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep } from './shared.ts';
+import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep, remapFieldIds } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
 
@@ -138,6 +138,8 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     outcomes: FillOutcome[];
     snapshot: ScanSnapshot;
     stale?: boolean;
+    /** Where each field id went in the snapshot: filling can add or remove questions and renumber the rest. */
+    renumbered?: Record<string, string>;
   }> {
     if (mutTimer) {
       clearTimeout(mutTimer);
@@ -165,6 +167,8 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
         return liveBySig.get(f.ir.signature) ?? f;
       };
       const planMap = new Map(req.items.map((i) => [i.fieldId, i]));
+      /** The element each field was written through (a re-rendered field has a new one). */
+      const wroteTo = new Map<string, Element>();
 
       const outcomes: FillOutcome[] = [];
       for (const f of sensed.fields) {
@@ -220,6 +224,7 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
         }
 
         const target = liveTarget(f);
+        wroteTo.set(f.ir.id, target.el);
         const res = await applyDriver(target, item.value, item.type);
         if (res.ok) {
           setOutline(target.anchor, '2px solid #2e9e5b');
@@ -251,7 +256,27 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       lastSense = fresh;
       const snap = snapshotOf(fresh);
       lastFingerprint = fingerprint(snap);
-      return { outcomes, snapshot: snap };
+      // Same element, same question: follow each field to its id in the new snapshot. Fields whose element
+      // was replaced fall back to matching by signature, which drops anything it cannot tell apart.
+      const byEl = new Map<Element, string>();
+      for (const x of fresh.fields) {
+        byEl.set(x.el, x.ir.id);
+        if (!byEl.has(x.anchor)) byEl.set(x.anchor, x.ir.id);
+      }
+      const renumbered: Record<string, string> = {};
+      const claimed = new Set<string>();
+      const left: { id: string; signature: string }[] = [];
+      for (const f of sensed.fields) {
+        const w = wroteTo.get(f.ir.id);
+        const to = byEl.get(f.el) ?? byEl.get(f.anchor) ?? (w ? byEl.get(w) : undefined);
+        if (to !== undefined && !claimed.has(to)) {
+          renumbered[f.ir.id] = to;
+          claimed.add(to);
+        } else left.push(f.ir);
+      }
+      const bySig = remapFieldIds(left, fresh.fields.map((x) => x.ir).filter((x) => !claimed.has(x.id)));
+      for (const [from, to] of bySig) renumbered[from] = to;
+      return { outcomes, snapshot: snap, renumbered };
     } finally {
       internalWriteDepth--;
       guardUntil = performance.now() + 2000;

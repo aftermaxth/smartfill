@@ -180,6 +180,20 @@ description from `store/LISTING.md`, and upload the new screenshots.
 Release: no listing, privacy or permission changes. Upload `dist/smartfill-3.4.0.zip`, and reinstall the `chat-link`
 folder in Claude Desktop (the helper changed).
 
+### 3.4.1: answers stay on their question; your contact details stay out of other people's boxes
+
+* **Answers follow their question.** Field ids are positions, so a Yes that opens a follow-up renumbered the fields
+  after it, and an approved essay could go into the new box on the next fill (Gemini feasibility study:
+  `fill_failed`, `stuck_dropdown`). The page script now reports where each field went after a fill (same element,
+  else `remapFieldIds` by signature, in page order for look-alike rows), and the panel moves typed and approved
+  answers, outcomes and AI tags with it. Anything it cannot tell apart is dropped, never moved onto another question.
+* **Someone else's contact boxes.** Name, email, phone, LinkedIn and website from My info skip questions about a
+  reference, a manager or supervisor, whoever referred you, or an emergency contact (`SOMEONE_ELSE` in `profile.ts`).
+  Signature boxes and login emails are unchanged (still filled): that is a product decision, not a bug.
+
+Release: no listing, privacy or permission changes. Upload `dist/smartfill-3.4.1.zip`. The chat-link helper did not
+change (it stays 3.4.0), so there is nothing to reinstall for it.
+
 ### Security status against SECURITY_RESEARCH.md
 
 | Item | Status |

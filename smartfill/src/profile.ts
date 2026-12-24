@@ -60,19 +60,27 @@ export function dialCodeForCountry(country?: string): string {
 const SOURCE_QUESTION =
   'how did you|where did you|hear(d)? about|find out about|learn(ed)? about|come across|(referral|application|recruiting|lead|job) source|source of (this|your) application';
 
+/**
+ * Questions about someone else (a reference, a manager, whoever referred the user, an emergency
+ * contact): the user's own name, email, phone and links never go there.
+ */
+const SOMEONE_ELSE =
+  "\\b(references?|referee|referr(er|er's|ing)|referred (you|by)|referral('s)? (name|e-?mail|phone|contact)|recommender|emergency|next of kin|(current|previous|former|direct|line|your) (manager|supervisor|boss)|(manager|supervisor|boss)('s)? (name|e-?mail|phone|contact|reference))\\b";
+
 export const PROFILE_FIELDS: ProfileField[] = [
-  { key: 'firstName', label: 'First name', group: 'You', match: 'first[ _-]?name|given name|forename' },
-  { key: 'lastName', label: 'Last name', group: 'You', match: 'last[ _-]?name|surname|family name' },
-  { key: 'fullName', label: 'Full name', group: 'You', match: '^(your |full |legal )?name\\b|full name|legal name', placeholder: 'Optional' },
-  { key: 'email', label: 'Email', group: 'Contact', input: 'email', match: 'e-?mail' },
+  { key: 'firstName', label: 'First name', group: 'You', match: 'first[ _-]?name|given name|forename', excludeMatch: SOMEONE_ELSE },
+  { key: 'lastName', label: 'Last name', group: 'You', match: 'last[ _-]?name|surname|family name', excludeMatch: SOMEONE_ELSE },
+  { key: 'fullName', label: 'Full name', group: 'You', match: '^(your |full |legal )?name\\b|full name|legal name', excludeMatch: SOMEONE_ELSE, placeholder: 'Optional' },
+  { key: 'email', label: 'Email', group: 'Contact', input: 'email', match: 'e-?mail', excludeMatch: SOMEONE_ELSE },
   {
     key: 'phoneCountryCode',
     label: 'Phone country code',
     group: 'Contact',
     match: 'phone\\s*country\\s*code|country\\s*(dial|calling)?\\s*code|dial(ing)?\\s*code|calling\\s*code',
+    excludeMatch: SOMEONE_ELSE,
     placeholder: 'e.g. +1',
   },
-  { key: 'phone', label: 'Phone', group: 'Contact', input: 'tel', match: 'phone|mobile|cell(ular)?\\b|telephone' },
+  { key: 'phone', label: 'Phone', group: 'Contact', input: 'tel', match: 'phone|mobile|cell(ular)?\\b|telephone', excludeMatch: SOMEONE_ELSE },
   {
     key: 'country',
     label: 'Country',
@@ -83,14 +91,14 @@ export const PROFILE_FIELDS: ProfileField[] = [
   },
   { key: 'city', label: 'City', group: 'Contact', match: '\\bcity\\b|location|where are you (based|located)', placeholder: 'e.g. Hoboken, NJ' },
   // "How did you hear about us? (LinkedIn, Company website...)" asks for a source, not the user's own URL.
-  { key: 'linkedin', label: 'LinkedIn URL', group: 'Contact', input: 'url', match: 'linkedin', excludeMatch: SOURCE_QUESTION },
+  { key: 'linkedin', label: 'LinkedIn URL', group: 'Contact', input: 'url', match: 'linkedin', excludeMatch: `${SOURCE_QUESTION}|${SOMEONE_ELSE}` },
   {
     key: 'website',
     label: 'Website or portfolio',
     group: 'Contact',
     input: 'url',
     match: 'website|portfolio|personal (site|url|link|page)|homepage|github|\\bblog\\b',
-    excludeMatch: SOURCE_QUESTION,
+    excludeMatch: `${SOURCE_QUESTION}|${SOMEONE_ELSE}`,
   },
   { key: 'currentCompany', label: 'Current company', group: 'Work', match: 'current (company|employer)|company name|^employer' },
   { key: 'currentTitle', label: 'Current job title', group: 'Work', match: 'current (job )?title|current (role|position)|job title' },

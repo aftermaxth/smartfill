@@ -5,6 +5,7 @@ import {
   cleanText,
   GEMINI_FREE_ENDPOINT,
   memoryKey,
+  remapFieldIds,
 } from './shared.ts';
 import type {
   AiConfig,
@@ -138,7 +139,13 @@ type ApplyOpts = {
   extraItems?: FillPlanItem[];
 };
 
-type FrameApplyResult = { outcomes: FillOutcome[]; snapshot: ScanSnapshot; stale?: boolean };
+type FrameApplyResult = {
+  outcomes: FillOutcome[];
+  snapshot: ScanSnapshot;
+  stale?: boolean;
+  /** Where each field id went in the snapshot (filling can renumber the page). */
+  renumbered?: Record<string, string>;
+};
 
 export async function applyTab(
   config: Config,
@@ -152,23 +159,73 @@ export async function applyTab(
      */
     baseScan?: TabScanResult | null;
   }
-): Promise<{ outcomes: FillOutcome[]; scan: TabScanResult }> {
+): Promise<{
+  outcomes: FillOutcome[];
+  scan: TabScanResult;
+  /**
+   * Where each field id of the base scan went in the returned scan (filling can add or remove
+   * questions and renumber the rest). Fields missing here are gone or could not be told apart.
+   */
+  moved: Map<string, string>;
+}> {
   const base = opts.baseScan;
   if (!base || (opts.tabId !== undefined && base.tabId !== opts.tabId)) {
     const scan = await scanTab(opts.tabId);
-    return mergeResults(scan, await applyFrames(scan, config, memory, opts, false));
+    // Answers are keyed by field ids from some earlier scan. Without that scan there is no way
+    // to tell which question each one was for, so they are not used.
+    const plain = { ...opts, overrides: undefined, extraItems: undefined };
+    return { ...mergeResults(scan, await applyFrames(scan, config, memory, plain, false)), moved: new Map() };
   }
 
   const first = await applyFrames(base, config, memory, opts, true);
   const staleIds = [...first.entries()].filter(([, r]) => !r || r.stale).map(([fid]) => fid);
-  if (!staleIds.length) return mergeResults(base, first);
+  if (!staleIds.length) return { ...mergeResults(base, first), moved: movedIds(base, first) };
 
   // Some frames changed since the cached scan: scan again and fill only those frames.
   const fresh = await scanTab(base.tabId);
-  const redo = await applyFrames(fresh, config, memory, opts, false, new Set(staleIds));
+  // Questions that appeared or went away renumber the fields after them: move each answer to
+  // the id its question has now, and drop answers whose question can no longer be found.
+  const moved = remapFieldIds(base.fields, fresh.fields);
+  const overrides: Record<string, string> = {};
+  for (const [id, v] of Object.entries(opts.overrides ?? {})) {
+    const to = moved.get(id);
+    if (to !== undefined) overrides[to] = v;
+  }
+  const extraItems = (opts.extraItems ?? []).flatMap((x) => {
+    const to = moved.get(x.fieldId);
+    return to === undefined ? [] : [{ ...x, fieldId: to }];
+  });
+  const redo = await applyFrames(fresh, config, memory, { ...opts, overrides, extraItems }, false, new Set(staleIds));
   for (const fid of staleIds) first.delete(fid);
   for (const [fid, r] of redo) first.set(fid, r);
-  return mergeResults(fresh, first);
+  return { ...mergeResults(fresh, first), moved: movedIds(base, first, moved, new Set(staleIds)) };
+}
+
+/**
+ * Base scan id -> id in the scan after filling. Frames filled from the base scan report their own
+ * renumbering; frames that were re-scanned first go through the base -> fresh match. Frames that
+ * were not filled (or did not answer) keep their ids, as their part of the scan is kept too.
+ */
+function movedIds(
+  base: TabScanResult,
+  results: Map<number, FrameApplyResult | null>,
+  toFresh?: Map<string, string>,
+  rescanned?: Set<number>
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of base.fields) {
+    const fid = f.frameId ?? 0;
+    const id = rescanned?.has(fid) ? toFresh?.get(f.id) : f.id;
+    if (id === undefined) continue;
+    const res = results.get(fid);
+    if (!res?.snapshot) {
+      out.set(f.id, id);
+      continue;
+    }
+    const to = res.renumbered?.[id.slice(id.indexOf(':') + 1)];
+    if (to !== undefined) out.set(f.id, `${fid}:${to}`);
+  }
+  return out;
 }
 
 /** Frames whose fields are in scope (only the modal's frame while a modal is open). */
@@ -228,6 +285,8 @@ async function applyFrames(
         { type: 'smartfill-apply', payload: req },
         5000
       );
+      // A reply that does not say how the page was renumbered: match by signature instead.
+      if (res?.snapshot && !res.renumbered) res.renumbered = Object.fromEntries(remapFieldIds(fields, res.snapshot.fields));
       return [frameId, res] as const;
     })
   );
@@ -245,8 +304,11 @@ function mergeResults(
   for (const [frameId, res] of results) {
     if (!res) continue;
     if (res.snapshot) updatedSnaps.set(frameId, { ...res.snapshot, frameId });
+    // Filling can make questions appear or go away (a Yes that opens a follow-up), which renumbers
+    // the fields in the new snapshot. Report each outcome under the id its question has now.
     for (const o of res.outcomes ?? []) {
-      outcomes.push({ ...o, frameId, id: `${frameId}:${o.id}` });
+      const to = res.renumbered ? (res.renumbered[o.id] ?? `gone-${o.id}`) : o.id;
+      outcomes.push({ ...o, frameId, id: `${frameId}:${to}` });
     }
   }
   return { outcomes, scan: buildScanResult(scan.tabId, [...updatedSnaps.values()]) };
