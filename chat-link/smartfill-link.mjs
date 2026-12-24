@@ -490,7 +490,7 @@ const TOOLS = [
         urls: {
           type: 'array',
           minItems: 1,
-          maxItems: 10,
+          maxItems: 25,
           items: { type: 'string', maxLength: 500 },
           description: 'Open and read several side by side; then answer all of them in one smartfill_fill_answers call.',
         },
@@ -510,7 +510,7 @@ const TOOLS = [
         answers: {
           type: 'array',
           minItems: 1,
-          maxItems: 100,
+          maxItems: 250,
           items: {
             type: 'object',
             properties: { id: FIELD_ID, answer: { type: 'string', minLength: 1, maxLength: 5000 } },

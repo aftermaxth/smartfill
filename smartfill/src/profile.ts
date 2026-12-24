@@ -172,7 +172,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     type: 'date',
     match: '(education|academic|school|university|college).*end\\s*(date|month|year)|\\bend date (month|year)\\b',
   },
-  { key: 'gradYear', label: 'Graduation year', group: 'Education', match: 'graduation (date|year)|year of graduation|expected graduation', placeholder: 'e.g. 2018' },
+  { key: 'gradYear', label: 'Graduation year', group: 'Education', match: 'graduation (date|year)|year of graduation|expected graduation|when (will|do|are) you (\\w+ (to )?)?graduat|what year[^?]*(graduat|(finish|complet)[^?]*degree)|what date[^?]*(complet|finish)[^?]*degree', placeholder: 'e.g. 2018' },
 ];
 
 export function escapeRegex(s: string): string {

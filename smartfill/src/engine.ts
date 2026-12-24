@@ -67,6 +67,9 @@ async function ensureInjected(tabId: number, frameIds: number[]): Promise<void> 
     .catch(() => {});
 }
 
+/** Reading a form with twenty dropdowns while many other job pages load side by side takes seconds; giving up starts it over. */
+const SCAN_TIMEOUT_MS = 8000;
+
 /** A long form with slow dropdowns takes a while; giving up early would start the same fill a second time. */
 const APPLY_TIMEOUT_MS = 30000;
 
@@ -74,7 +77,7 @@ async function sendToFrame<T>(
   tabId: number,
   frameId: number,
   msg: unknown,
-  timeoutMs = 2500
+  timeoutMs = SCAN_TIMEOUT_MS
 ): Promise<T | null> {
   return Promise.race([
     chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => null) as Promise<T | null>,

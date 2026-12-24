@@ -97,6 +97,11 @@ function startServers() {
       res.end(`<title>Robot Test Intern</title><h1>Robot Test Intern</h1><p>${'You will test walking robots on the gravel track. '.repeat(20)}</p><a href="/acme/robot-test/apply">Apply</a>`);
       return;
     }
+    if (u.pathname === '/acme/gone-7') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<title>Jobs</title><h1>Job not found</h1><p>The job you requested was not found.</p>');
+      return;
+    }
     // More of them, to fill several at once.
     const many = /^\/acme\/many-(\d)(\/apply)?$/.exec(u.pathname);
     if (many && !many[2]) {
@@ -1457,6 +1462,10 @@ async function run() {
       const jobs = [1, 2, 3].map((n) => `${originA}/acme/many-${n}`);
       const before = ctx.pages().length;
       const all = await tool('smartfill_read_application', { urls: [...jobs, `${jobs[0]}/apply`, 'https://example.com/jobs/1', 'nonsense'] });
+      const goneAt = Date.now();
+      assert.match(JSON.stringify(await tool('smartfill_read_application', { urls: [`${originA}/acme/gone-7`] })), /not opened: this job is closed/);
+      assert.ok(Date.now() - goneAt < 5000, 'a closed job is not waited for');
+      await ctx.pages().find((p) => p.url().endsWith('/gone-7')).close();
       const forms = all.applications.slice(0, 3);
       assert.deepEqual(forms.map((a) => a.app), ['a', 'b', 'c'], `letters follow the order asked for: ${JSON.stringify(all)}`);
       assert.equal(all.applications.length, 5, 'the same application twice is one');
@@ -1478,6 +1487,8 @@ async function run() {
             { id: idIn(a, /^What about robots/), answer: `Robots, number ${i + 1}.` },
             { id: idIn(a, /^Values/), answer: `=${idIn(a, /^What about robots/)}` },
             { id: idIn(a, /Largest robot/), answer: ['Small', 'Medium', 'Large'][i] },
+            { id: idIn(a, /^Graduation date/), answer: '2029-05-15' },
+            { id: idIn(a, /^Branch of robotics/), answer: 'Legged (walking machines)' },
           ]),
           { id: idIn(forms[1], /^Cover Letter/), answer: letter },
           { id: idIn(forms[2], /^Cover Letter/), answer: 'Too short.' },
@@ -1485,7 +1496,7 @@ async function run() {
         ],
       });
       assert.equal(manyFilled.submitted, false);
-      assert.deepEqual(manyFilled.applications.map((a) => a.your_answers_filled), [3, 4, 3], JSON.stringify(manyFilled));
+      assert.deepEqual(manyFilled.applications.map((a) => a.your_answers_filled), [5, 6, 5], JSON.stringify(manyFilled));
       assert.match(JSON.stringify(manyFilled.problems), /z3.*refused: no question has this id/);
       assert.match(JSON.stringify(manyFilled.applications[2].problems), /too short for a cover letter/);
       assert.ok(!/ada@example|Lovelace/i.test(JSON.stringify(manyFilled)), 'no contact details in what comes back');
@@ -1499,6 +1510,11 @@ async function run() {
           ]),
           ['Ada Lovelace', `Robots, number ${n + 1}.`, `Robots, number ${n + 1}.`, '', 'United States+1', ['Small', 'Medium', 'Large'][n], 0],
           `application ${n + 1}`
+        );
+        assert.deepEqual(
+          await jobTab(n).evaluate(() => [grad.value, document.getElementById('cal'), document.getElementById('branch').dataset.picked, document.querySelectorAll('[role="listbox"]').length]),
+          ['05/15/2029', null, 'Legged', 0],
+          'a whole date, a pick from the list worded shorter, and nothing left open over the page'
         );
         assert.match(await jobTab(n).locator('#phone').inputValue(), /\d{3}.*\d{4}/);
       }

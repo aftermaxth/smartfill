@@ -8,7 +8,8 @@
 <body>
   <!-- One of several applications filled at once, in a tab behind the others: a header whose class says "options" and
        that is always in view, lists drawn late, a dozen countries with the same dialing code, a required cover letter,
-       and the same essay asked twice. -->
+       the same essay asked twice, a calendar that makes a date of its own out of anything but a whole date and stays open
+       until Escape, a place search that finds nothing, and a list that is only there once something was typed. -->
   <div class="application--header--autofill-options">Autofill imports your profile info and resume</div>
   <h1 id="job"></h1>
   <form id="f">
@@ -20,6 +21,9 @@
     <div class="q"><div class="select__container"><label for="size">Largest robot built</label><div class="select__control"><div class="select__single-value"></div><input id="size" role="combobox" aria-expanded="false"></div></div></div>
     <div class="q"><label for="why">What about robots excites you?</label><textarea id="why"></textarea></div>
     <div class="q"><label for="why2">Values: what about robots excites you most?</label><textarea id="why2"></textarea></div>
+    <div class="q"><label for="grad">Graduation date</label><input id="grad" type="text" placeholder="Pick date..."></div>
+    <div class="q"><label for="town">Current location</label><input id="town" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..."></div>
+    <div class="q"><label for="branch">Branch of robotics</label><input id="branch" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..."></div>
     <div class="q"><label for="gen">Veteran status</label><select id="gen"><option value="">Select</option><option>Not a veteran</option><option>Veteran</option></select></div>
     <button type="submit">Submit application</button>
   </form>
@@ -33,6 +37,42 @@
       const file = e.target.files[0];
       if (file) window.__uploads.push([file.name, file.type, await file.text()]);
     });
+    // The calendar.
+    const grad = document.getElementById('grad');
+    grad.addEventListener('focus', () => {
+      if (document.getElementById('cal')) return;
+      const cal = document.createElement('div');
+      cal.id = 'cal';
+      cal.className = 'menu';
+      cal.setAttribute('role', 'listbox');
+      cal.innerHTML = '<div role="option">29</div><div role="option">30</div>';
+      grad.after(cal);
+    });
+    grad.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('cal')?.remove(); });
+    grad.addEventListener('blur', () => { if (grad.value && !/^\d\d\/\d\d\/\d{4}$/.test(grad.value)) grad.value = '12/31/2028'; });
+    // The searches: lists at the end of the page, as the real ones are.
+    for (const [id, items] of Object.entries({ town: [], branch: ['Legged', 'Flying'] })) {
+      const box = document.getElementById(id);
+      let list = null;
+      const close = () => { list?.remove(); list = null; box.setAttribute('aria-expanded', 'false'); };
+      box.addEventListener('input', () => {
+        const hits = items.filter((t) => t.toLowerCase().includes(box.value.toLowerCase()));
+        close();
+        box.setAttribute('aria-expanded', 'true');
+        list = document.createElement('div');
+        list.className = 'menu';
+        list.setAttribute('role', 'listbox');
+        list.append(...(hits.length ? hits : ['No results']).map((t) => {
+          const o = document.createElement('div');
+          o.textContent = t;
+          if (hits.length) o.setAttribute('role', 'option');
+          o.addEventListener('click', () => { box.value = t; box.dataset.picked = t; close(); });
+          return o;
+        }));
+        setTimeout(() => list && document.body.append(list), 60);
+      });
+      box.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    }
     const LISTS = {
       country: ['Bahamas+1', 'Canada+1', 'Germany+49', 'United States+1'],
       size: ['Small', 'Medium', 'Large'],

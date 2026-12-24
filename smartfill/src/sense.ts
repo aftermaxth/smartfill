@@ -1,4 +1,4 @@
-import { nap, HINT_ONLY_RE, cleanText, ctaRole, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { nap, HINT_ONLY_RE, cleanText, ctaRole, isNameTitle, norm, PROTECTED_RE, SEARCHED_LIST_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -582,9 +582,15 @@ function detectKind(el: Element): FieldKind {
     return 'choice';
   }
   if (el.matches('[role="radiogroup"], [role="radio"], [role="checkbox"]')) return 'choice';
-  if (el instanceof HTMLInputElement && el.type === 'date') return 'date';
+  if (el instanceof HTMLInputElement && (el.type === 'date' || isDatePicker(el))) return 'date';
   if ((el as HTMLElement).isContentEditable || el.getAttribute('role') === 'textbox') return 'editable';
   return 'input';
+}
+
+/** A text box with a calendar behind it: it turns anything but a whole date into a date of its own choosing ("2029" into 12/31/2028). */
+function isDatePicker(el: HTMLInputElement): boolean {
+  if (el.type !== 'text' || /\bto\b|[-–]\s*(mm|dd|end)/i.test(el.placeholder)) return false;
+  return Boolean(el.closest('.react-datepicker__input-container')) || /^((pick|select|choose) (a )?date|mm\s*[/.-]\s*dd\s*[/.-]\s*yyyy|dd\s*[/.-]\s*mm\s*[/.-]\s*yyyy)\b/i.test(el.placeholder.trim());
 }
 
 /** An empty-valued first option ("Month", "Select...", "--") or a disabled one is a placeholder, not a choice. */
@@ -875,8 +881,6 @@ for (const t of ['keydown', 'pointerdown'] as const) {
 /** How often a list was looked for: a page still starting up answers nothing the first time. */
 const slowListTries = new WeakMap<Element, { n: number; at: number }>();
 const SLOW_LIST_TRIES = 3;
-/** Lists that usually show a few suggestions first and find the rest as you type. */
-const SEARCHED_LIST_RE = /\b(city|town|location|address|school|university|college|major|field of study|company|employer)\b/i;
 
 /**
  * Some pages draw a dropdown's list a moment after it opens (React), too late for the look during a scan. Open each
@@ -897,8 +901,13 @@ export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
     const input = (f.el.matches('input') ? f.el : f.el.querySelector('input')) as HTMLInputElement | null;
     const target = (input ?? f.el) as HTMLElement;
     const opener = (f.el.closest('.select__control') ?? f.el) as HTMLElement;
+    // The look during the scan opened every dropdown for a moment, and a page may only now be drawing those lists. A list
+    // that shows up while another dropdown says it is open is that one's, never this one's.
+    const openOthers = () => fields.filter((x) => x !== f && x.ir.kind === 'combo' && [x.el, x.el.querySelector('input')].some((b) => b?.getAttribute('aria-expanded') === 'true'));
+    for (const end = performance.now() + 200; openOthers().length && performance.now() < end; ) await nap(15);
+    const stuck = new Set(openOthers());
     const before = new Set(queryAllDeep(COMBO_OPTION_SEL).filter(isBoxVisible));
-    const shown = () => queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !before.has(o));
+    const shown = () => (openOthers().some((x) => !stuck.has(x)) ? [] : queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !before.has(o)));
     const wait = async (ms: number, done: () => boolean) => {
       for (const end = performance.now() + ms; performance.now() < end && !done(); ) await nap(15);
       return done();
@@ -1294,7 +1303,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     const wrapText = hiddenInput ? norm(anchor.textContent).slice(0, 200) : '';
     const isProt =
       typeAttr === 'password' ||
-      PROTECTED_RE.test(cleanText(`${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt} ${wrapText}`)) ||
+      PROTECTED_RE.test(cleanText(isNameTitle(label) ? `${label} ${typeAttr} ${autoAttr}` : `${label} ${typeAttr} ${autoAttr} ${prefix} ${suffix} ${prompt} ${wrapText}`)) ||
       PROTECTED_RE.test(cleanText(secretHints(hiddenInput ?? el, anchor)));
     const required =
       (el as HTMLInputElement).required ||

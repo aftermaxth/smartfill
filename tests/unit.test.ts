@@ -15,6 +15,8 @@ import {
   looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
+  isNameTitle,
+  saysJobIsGone,
   contextBeyond, followUpIsMoot, isLetterField, postingOnly, isResumeField,
   needsOwner,
   norm,
@@ -729,6 +731,51 @@ test('My info answers only what a question really asks (real Lever and Ashby wor
   assert.equal(plan('Current school or university:'), 'Pacific Northwest Institute');
   assert.equal(plan('Will you require visa sponsorship?', ['Yes', 'No']), 'No');
   assert.equal(plan('Portfolio'), 'https://jordan-vance.example.test');
+});
+
+test('My info: calendars, questions with two parts, and boxes that want a name, not a Yes (25 real forms, 2026-12-24)', () => {
+  const cfg = effectiveConfig({
+    vars: {},
+    rules: [
+      { match: '^date\\b', value: '2026-12-24' },
+      { match: 'export control', value: 'Yes' },
+      { match: 'on-?site', value: 'Yes' },
+    ],
+    profile: {
+      school: 'Pacific Northwest Institute', degree: 'Bachelor of Engineering', major: 'Mechanical Engineering', city: 'Portland, OR',
+      gradYear: '2029', eduEndDate: '2029-05-15', startDate: '2027-05-18', endDate: '2027-08-20',
+    },
+  } as Config);
+  const plan = (label: string, over: Partial<FieldIR> = {}) => buildFillPlan([baseField({ id: 'q', label, prompt: '', ...over })], 'https://x.test', cfg, {})[0]?.value;
+  // A calendar turns "2029" into 12/31/2028.
+  assert.equal(plan('Graduation Date', { kind: 'date' }), '2029-05-15');
+  assert.equal(plan('Approximately what date will you complete your degree?', { kind: 'date' }), '2029-05-15');
+  assert.equal(plan('When will you graduate?'), '2029');
+  assert.equal(plan('Date'), '2026-12-24');
+  // Half an answer is not an answer.
+  assert.equal(plan('University, Major/Minor, Undergrad/Grad'), 'Bachelor of Engineering, Mechanical Engineering, Pacific Northwest Institute');
+  assert.equal(plan('What degree and field of study are you currently pursuing?'), 'Bachelor of Engineering, Mechanical Engineering');
+  assert.equal(plan('What degree are you pursuing?'), 'Bachelor of Engineering');
+  assert.equal(plan('What dates are you available to start and finish your internship?'), 'May 18, 2027 to August 20, 2027');
+  assert.equal(plan('Export control: please list any countries of which you are a citizen'), undefined);
+  assert.equal(plan('Are you subject to export control rules?'), 'Yes');
+  // The question's own words come before the words around it.
+  assert.equal(plan('Location', { prompt: 'Location This job is on-site' }), 'Portland, OR');
+});
+
+test('isNameTitle: a name explained with "as on your passport" is still a name; an ID number never is', () => {
+  for (const s of ['Legal First Name', 'Legal Last Name*', 'Full legal name', 'First Name | first_name', 'Surname']) assert.ok(isNameTitle(s), s);
+  for (const s of ['Passport number', 'Name on card', 'Username', 'Legal name and SSN', 'Account name', 'First name of your passport issuer', '']) assert.ok(!isNameTitle(s), s);
+});
+
+test('saysJobIsGone: a closed job, not a posting that uses the same words', () => {
+  for (const s of ['Job not found\nThe job you requested was not found.', 'This position has been filled.', 'Sorry, we couldn\u2019t find anything here', 'We are no longer accepting applications.']) assert.ok(saysJobIsGone(s), s);
+  for (const s of ['Robot Test Intern', 'Apply before the role is open to others', `This position is closed on Fridays. ${'You will test robots. '.repeat(100)}`]) assert.ok(!saysJobIsGone(s), s.slice(0, 50));
+});
+
+test('valuesEquivalent: a calendar shows the same date its own way', () => {
+  assert.ok(valuesEquivalent('05/18/2027', '2027-05-18', 'date'));
+  assert.ok(!valuesEquivalent('05/19/2027', '2027-05-18', 'date'));
 });
 
 test('postingOnly: the form\'s own words are not sent twice', () => {

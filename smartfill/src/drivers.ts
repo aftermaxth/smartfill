@@ -421,6 +421,16 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
       closeCombo();
       throw new NoMatchError('error' in pick ? pick.error : `No option matches "${val}"`);
     }
+    // The site looked and found nothing: the words left in the box would not count as an answer, and its list would stay open.
+    if (typeahead && queryAllDeep('[role="listbox"], [class*="menu"]').some((l) => isBoxVisible(l) && isNotice(l))) {
+      setNativeValue(inner, '');
+      // The whole list may word it shorter: "Black or African American" for "Black or African American (Not Hispanic or Latino)".
+      const whole = await waitForOptionList(val, scopeContainer, 500);
+      const pick = pickOptionMatch(whole.map((o) => norm(o.textContent)), val.replace(/\s*\([^()]*\)\s*$/, ''));
+      if ('index' in pick) return clickOpt(whole[pick.index]!);
+      closeCombo();
+      throw new NoMatchError(`The site's list has nothing for "${val}"`);
+    }
     emitKeys(inner, 'Enter');
     return;
   }
@@ -723,6 +733,8 @@ const DRIVERS: Driver[] = [
         formatted = ph.startsWith('dd') ? `${d}/${m}/${y}` : ph.startsWith('yyyy') ? val : `${m}/${d}/${y}`;
       }
       setNativeValue(inp, formatted);
+      // The calendar opened with the box: left open, it covers the questions below.
+      if (inp.type !== 'date') emitKeys(inp, 'Escape');
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
     },
   },
@@ -943,6 +955,8 @@ export async function applyDriver(
       actual = driver.read(f);
       ok = same(actual);
     }
+    // A date picker that made another date of it: a wrong date must not stay behind.
+    if (!ok && driver.id === 'date' && actual) setNativeValue(f.el as HTMLInputElement, '');
     return ok
       ? { ok: true, driver: driver.id, actual }
       : {

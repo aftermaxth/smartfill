@@ -1,5 +1,5 @@
 import { dialCodeForCountry } from './profile.ts';
-import { expandTemplate, isCountryList, memoryKey, norm, pickOptionMatch, tokenize } from './shared.ts';
+import { expandTemplate, isCountryList, isRealDate, memoryKey, norm, pickOptionMatch, tokenize } from './shared.ts';
 import type {
   Config,
   FieldIR,
@@ -206,6 +206,12 @@ function resolveAvailabilityWindow(
   return field.multi ? fits.join(', ') : null;
 }
 
+const GRADUATION_RE = /graduat|(complete|finish|earn|receive)[^?]*\bdegree\b|\bdegree\b[^?]*(complet|finish|conferr)/i;
+const longDate = (iso: string): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${MONTHS[m! - 1]} ${d}, ${y}`;
+};
+
 function adaptRuleValue(
   rule: Rule,
   rawValue: string,
@@ -259,6 +265,22 @@ function adaptRuleValue(
     }
   }
 
+  const title = norm(field.label.split(' | ')[0]);
+  // A calendar box takes a whole date: "May 2029" is not one, the saved end of the education is.
+  const eduEnd = norm(profile?.eduEndDate);
+  if (field.kind === 'date' && !isRealDate(value.trim()) && isRealDate(eduEnd) && GRADUATION_RE.test(title)) value = eduEnd;
+
+  // One text box that asks for several things: "University, major", "What degree and field of study", "dates to start and finish".
+  if (field.kind === 'input' && !field.options?.length && title.length < 120) {
+    if (/^(school|degree|major)$/.test(rule.key ?? '')) {
+      const asked = ([['degree', /\bdegree\b|\bundergrad/i], ['major', /\bmajor\b|field of study|discipline|area of study/i], ['school', /\b(school|university|college|institution)\b/i]] as const)
+        .filter(([k, re]) => re.test(title) && norm(profile?.[k]));
+      if (asked.length > 1) value = asked.map(([k]) => norm(profile![k])).join(', ');
+    } else if (rule.key === 'startDate' && /\bstart\b.*\b(end|finish)\b/i.test(title) && isRealDate(norm(profile?.endDate)) && isRealDate(value.trim())) {
+      return `${longDate(value.trim())} to ${longDate(norm(profile!.endDate))}`;
+    }
+  }
+
   if (rule.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) && field.kind !== 'select') {
     const [year, monStr] = value.trim().split('-');
     const monthName = MONTHS[Number(monStr) - 1] ?? '';
@@ -296,8 +318,14 @@ function profileMayAnswer(rule: Rule, title: string): boolean {
   return !FOLLOW_UP_RE.test(title) && !WRITING_RE.test(title);
 }
 
+/** "Please list your countries of citizenship" in a text box: a saved Yes or No is the answer to some other question. */
+const NAMES_SOMETHING_RE = /\b(please|kindly) (list|name|provide|specify|enter|state)\b|^\W*(list|name|which|what|how many|when|where)\b/i;
+const saysNothing = (field: FieldIR, title: string, value: string): boolean =>
+  field.kind === 'input' && !field.options?.length && /^(yes|no)$/i.test(value.trim()) && NAMES_SOMETHING_RE.test(title);
+
 /** A value for a question with fixed choices must be one of them; otherwise the question is better left open. */
 function fitsOptions(field: FieldIR, rule: Rule, value: string): boolean {
+  if (field.kind === 'date' && !isRealDate(value.trim())) return false;
   const opts = (field.options ?? []).filter((o) => norm(o));
   if (rule.key === '__answer__' || rule.type === 'date' || opts.length < 2 || field.optionsComplete === false) return true;
   const fits = (v: string) => 'index' in pickOptionMatch(opts, v);
@@ -334,11 +362,8 @@ export function resolveField(
     Boolean(field.options?.length) &&
     field.options!.every((o) => /^(yes|no)\b/i.test(norm(o)));
 
-  const tryRules = (minPriority: number, maxPriority: number): FillPlanItem | null => {
-    for (const [targetText, conf] of [
-      [haystack, 0.92],
-      [fullHaystack, 0.8],
-    ] as const) {
+  const tryRules = (minPriority: number, maxPriority: number, where: 'own words' | 'words around it'): FillPlanItem | null => {
+    for (const [targetText, conf] of [where === 'own words' ? ([haystack, 0.92] as const) : ([fullHaystack, 0.8] as const)]) {
       for (const cr of compiled) {
         const p = cr.rule.priority ?? 0;
         if (p < minPriority || p > maxPriority) continue;
@@ -349,7 +374,7 @@ export function resolveField(
         if (!expanded) continue;
         const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
         if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(value))) continue;
-        if (!fitsOptions(field, cr.rule, value)) continue;
+        if (!fitsOptions(field, cr.rule, value) || saysNothing(field, title, value)) continue;
         const country = cr.rule.key === 'phone' && field.phoneCountry ? config.profile?.country : undefined;
         return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf, ...(country ? { country } : {}) };
       }
@@ -358,7 +383,7 @@ export function resolveField(
   };
 
   // Hand-written rules and saved answers run first.
-  const explicitOrAnswer = tryRules(-0.99, Infinity);
+  const explicitOrAnswer = tryRules(-0.99, Infinity, 'own words');
   if (explicitOrAnswer) return explicitOrAnswer;
 
   // Date-range availability window matching (using saved startDate/endDate).
@@ -368,7 +393,8 @@ export function resolveField(
   }
 
   // General profile rules.
-  const profileHit = tryRules(-Infinity, -1);
+  // What the question itself says comes before what stands around it, whoever wrote the rule.
+  const profileHit = tryRules(-Infinity, -1, 'own words') ?? tryRules(-0.99, Infinity, 'words around it') ?? tryRules(-Infinity, -1, 'words around it');
   if (profileHit) return profileHit;
 
   // Fuzzy token fallback (prioritizing reworded saved answers before generic rules).
@@ -376,6 +402,8 @@ export function resolveField(
   let best: { rule: Rule; score: number } | null = null;
   for (const cr of compiled) {
     if (!unitOk(cr, unitHave)) continue;
+    // "^date" means a question that starts with it: one common word must not reach "What date will you complete your degree?".
+    if (/^\^/.test(cr.rule.match) && meaningful(cr.tokens).size < 2) continue;
     if ((cr.excludeRe && cr.excludeRe.test(fullHaystack)) || !profileMayAnswer(cr.rule, title)) continue;
     const score =
       cr.rule.key === '__answer__'
@@ -386,7 +414,7 @@ export function resolveField(
     if (!expanded) continue;
     const adapted = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
     if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(adapted))) continue;
-    if (!fitsOptions(field, cr.rule, adapted)) continue;
+    if (!fitsOptions(field, cr.rule, adapted) || saysNothing(field, title, adapted)) continue;
     best = { rule: cr.rule, score };
   }
   if (best) {

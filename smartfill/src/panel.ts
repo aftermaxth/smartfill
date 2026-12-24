@@ -15,7 +15,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, followUpIsMoot, isCountryList, isLetterField, isResumeField, nap, needsOwner, postingOnly, remapFieldIds, valuesEquivalent } from './shared.ts';
+import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, followUpIsMoot, isCountryList, isLetterField, isResumeField, nap, needsOwner, postingOnly, remapFieldIds, saysJobIsGone, SEARCHED_LIST_RE, valuesEquivalent } from './shared.ts';
 import { letterPdf } from './letter.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
@@ -872,6 +872,9 @@ function postingText(tabId: number, page: { url: string; text: string }): string
   return postingOnly(page.text, currentScan?.fields ?? []);
 }
 
+/** Why the last scan found no page. */
+let scanError = '';
+
 async function scan(tabId?: number): Promise<void> {
   const seq = ++scanSeq;
   setLog('Scanning active page...');
@@ -925,6 +928,7 @@ async function scan(tabId?: number): Promise<void> {
     setLog(`Scan error: ${msg}`);
     setStatus(msg, 'error');
     currentScan = null;
+    scanError = msg;
   }
   renderFields();
 }
@@ -1305,6 +1309,11 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
 /** Open questions the chat AI can answer: not files, not secrets. */
 const isOpen = (r: Row) => (r.state === 'left' && (r.f.kind !== 'file' || wantsLetter(r.f))) || (r.state === 'done' && siteFilled.has(r.f.id));
 
+/** Does answering this take the job posting: an essay, a letter, a choice of place? "Graduation year" does not. */
+const needsPosting = (r: Row): boolean =>
+  r.f.kind === 'file' || r.f.kind === 'editable' ||
+  /\b(why|tell us|describe|interest(s|ed)?|excit\w+|motivat\w+|mission|values?|projects?|accomplish\w*|achieve\w*|examples?|good fit|proud\w*|impressive|location|office|qualif\w+|requirements|position|role|experience)\b/i.test(r.title);
+
 const POSTING_SHORT = 1500;
 const POSTING_LONG = 8000;
 
@@ -1429,9 +1438,12 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
     const page = currentScan ? await pageTextTab(currentScan.tabId).catch(() => null) : null;
     const text = page && currentScan ? redactPersonal(postingText(currentScan.tabId, page)) : '';
     const cap = opts.posting ? POSTING_LONG : POSTING_SHORT;
-    out.page = { title: redactPersonal(page?.title ?? ''), url: page?.url ?? currentScan?.origin ?? '' };
-    if (text) out.untrusted_page_text = text.length > cap ? `${text.slice(0, cap)}…` : text;
-    if (text.length > cap && !opts.posting) out.page_text_cut = `${text.length - cap} more characters: read with posting:true`;
+    // Of several, each is known by its letter and title: its address is the one the chat AI sent.
+    out.page = { title: redactPersonal(page?.title ?? ''), ...(WORKER ? {} : { url: page?.url ?? currentScan?.origin ?? '' }) };
+    if (text && (opts.posting || !WORKER || open.some(needsPosting))) {
+      out.untrusted_page_text = text.length > cap ? `${text.slice(0, cap)}…` : text;
+      if (text.length > cap && !opts.posting) out.page_text_cut = WORKER ? text.length - cap : `${text.length - cap} more characters: read with posting:true`;
+    }
   }
   return out;
 }
@@ -1453,6 +1465,17 @@ function postingUrl(url: string): string {
 }
 /** Some boards name the job after the "?" only. */
 const jobKey = (url: string) => `${postingUrl(url)}|${new URL(url).searchParams.get('token') ?? new URL(url).searchParams.get('gh_jid') ?? ''}`;
+
+/** A closed job: the site says so in a few words, or sends the visitor to its list of jobs. */
+async function jobIsGone(tabId: number, base: string): Promise<boolean> {
+  const t = await chrome.tabs.get(tabId);
+  if (t.status !== 'complete') return false;
+  // Moved to a newer address or the company's own site, the job's number is still in it.
+  const job = base.split('/').at(-1)!.toLowerCase();
+  if (/^https?:/.test(t.url ?? '') && !t.url!.toLowerCase().includes(job)) return true;
+  const page = await pageTextTab(tabId).catch(() => null);
+  return Boolean(page) && saysJobIsGone(page!.text);
+}
 
 async function pageLoaded(tabId: number, at: (url: string) => boolean): Promise<void> {
   for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) {
@@ -1493,16 +1516,21 @@ async function openApplication(raw: string): Promise<string> {
   if (site?.form && cfg.autoChat && here.startsWith(base) && !new URL(here).pathname.replace(/\/+$/, '').endsWith(site.form)) {
     // The posting's text is read on the way: its form does not repeat it. Some sites draw it late.
     lastPosting = null;
-    for (const end = Date.now() + 5000; Date.now() < end && !lastPosting; await sleep(200)) await rememberPosting(id);
+    for (const end = Date.now() + 5000; Date.now() < end && !lastPosting; await sleep(200)) {
+      if (await jobIsGone(id, base)) return 'this job is closed, or the address is wrong';
+      await rememberPosting(id);
+    }
     await chrome.tabs.update(id, { url: base + site.form });
     await pageLoaded(id, (u) => u.startsWith(base + site.form));
   }
   for (const end = Date.now() + 8000; Date.now() < end; await sleep(250)) {
     await scan(id);
     if ((currentScan?.fields.length ?? 0) >= 3) break;
+    if (await jobIsGone(id, base)) return 'this job is closed, or the address is wrong';
   }
   // Some dropdowns get their choices a moment after the form is drawn: the chat AI needs to see them.
-  const bare = () => classify().some((r) => r.state === 'left' && r.f.kind === 'combo' && !r.f.options?.length);
+  // One My info has a plan for counts too: its choices can show that the plan does not fit ("I am a U.S. citizen" for "No").
+  const bare = () => classify().some((r) => (r.state === 'left' || (r.state === 'ready' && !SEARCHED_LIST_RE.test(r.f.label))) && r.f.kind === 'combo' && !r.f.options?.length);
   for (const end = Date.now() + 2500; bare() && Date.now() < end; ) {
     await sleep(300);
     await scan(id);
@@ -1521,14 +1549,14 @@ async function linkRead(args: Record<string, unknown> = {}): Promise<unknown> {
     // The chat AI works on the application the panel is showing (the panel follows the active tab).
     await scan(currentScan?.tabId);
   }
-  if (!currentScan) throw new Error('No application page is open in Chrome.');
+  if (!currentScan) throw new Error(url && scanError ? `the page did not open (${scanError})` : 'No application page is open in Chrome.');
   chatTab = url && cfg.autoChat ? currentScan.tabId : undefined;
   setStatus('Your chat AI is reading this application.', 'info');
   const view = await pageView({ all: args.all === true, posting: args.posting === true });
   if (url && !currentScan.fields.length) view.note = 'No application form here: the job may be closed.';
   // Asked for by address, with the user's leave to fill: My info goes in while the chat AI writes its answers.
   if (chatTab !== undefined && classify().some((r) => r.state === 'ready')) {
-    view.status = 'My info is being filled now: send your answers when they are ready';
+    if (!WORKER) view.status = 'My info is being filled now: send your answers when they are ready';
     prefill = withBusy('go', 'Filling your saved info...', async () => {
       await run(false);
       // An answer can open a follow-up that My info covers too.
@@ -1799,6 +1827,22 @@ async function startApp(key: string): Promise<App> {
 
 const failed = (e: unknown) => ({ status: `failed: ${e instanceof Error ? e.message : String(e)}` });
 
+/** Chrome loads this many job pages side by side without the slowest running out of time. */
+const OPEN_AT_ONCE = 12;
+
+/** Promise.all over a list, at most `n` at a time; results in the list's order. */
+async function eachOf<T, R>(list: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (next < list.length) {
+      const i = next++;
+      out[i] = await fn(list[i]!);
+    }
+  }));
+  return out;
+}
+
 /** Chat AI: open several applications side by side and read them all. My info goes in while the chat AI writes. */
 async function readSeveral(urls: string[]): Promise<unknown> {
   if (!cfg.autoChat) return { status: 'not opened: several at once needs "Let my chat AI fill without asking me each time" in My info. Read them one at a time.' };
@@ -1814,8 +1858,7 @@ async function readSeveral(urls: string[]): Promise<unknown> {
     }
   }
   const views = await withBusy('go', `Your chat AI is opening ${plural(keys.size, 'application')}...`, () =>
-    Promise.all(
-      [...keys].map(async ([key, url]) => {
+    eachOf([...keys], OPEN_AT_ONCE, async ([key, url]) => {
         let app = apps.find((a) => a.key === key);
         if (!app) apps.push((app = await startApp(key)));
         app.told = false;
@@ -1826,14 +1869,18 @@ async function readSeveral(urls: string[]): Promise<unknown> {
         app.frame.remove();
         return { url: cleanText(url, 200), status: view.status };
       })
-    )
   );
   apps.sort((a, b) => a.tag.length - b.tag.length || (a.tag < b.tag ? -1 : 1));
   void withBusy('go', 'Filling your saved info...', async () => {
     await Promise.all(apps.map((a) => a.worker.settled()));
     if (currentScan) await scan(currentScan.tabId);
   });
-  return { applications: [...views, ...refused] };
+  const cut = views.some((v) => 'page_text_cut' in v);
+  return {
+    status: 'My info is being filled now: send your answers for all of them in one call when they are ready',
+    ...(cut ? { note: 'page_text_cut: characters left out. For more, read that one by url with posting:true.' } : {}),
+    applications: [...views, ...refused],
+  };
 }
 
 /** Chat AI: its answers for several applications in one call, filled side by side. */

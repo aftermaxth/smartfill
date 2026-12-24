@@ -62,6 +62,10 @@ export const PROTECTED_RE = {
   test: (s: string): boolean => SECRET_WORDS.test(s) || SECRET_ACRONYMS.test(s),
 };
 
+/** "Legal First Name", explained as "as shown on your passport": it asks for the name, not for the passport. */
+export const isNameTitle = (label: string): boolean =>
+  /^(your )?(legal |full |preferred )*(first|last|middle|given|family)?[ _-]?(name|surname)( \((as|legal)[^)]*\))?\W*$/i.test(norm(label.split(' | ')[0]));
+
 export const SUBMIT_CTA_RE =
   /^(submit|check answer|leave this question|return to question|next|finish|confirm|save|pay|sign in|log in|continue|apply)\b/i;
 
@@ -311,6 +315,11 @@ export function valuesEquivalent(a: string, b: string, kind: FieldIR['kind']): b
     if (truthy.test(na) && truthy.test(nb)) return true;
     if (falsy.test(na) && falsy.test(nb)) return true;
   }
+  if (kind === 'date') {
+    // A date picker shows 05/18/2027 for 2027-05-18.
+    const iso = (v: string) => v.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, (_, m: string, d: string, y: string) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+    return iso(na) === iso(nb);
+  }
   if (kind === 'math') {
     // Strip cosmetic spaces inside math renderings (e.g., "2 . 5" -> "2.5")
     return na.replace(/\s+/g, '') === nb.replace(/\s+/g, '');
@@ -547,6 +556,14 @@ export function contextBeyond(prompt: string, title: string, options: string[] =
 /** A list of the world's countries: no need to send it to the chat AI, or to see all of it. */
 export const isCountryList = (options: string[]): boolean =>
   options.length > 60 && ['albania', 'canada', 'france'].every((c) => options.some((o) => norm(o).toLowerCase() === c));
+
+/** Lists that usually show a few suggestions first and find the rest as you type. */
+export const SEARCHED_LIST_RE = /\b(city|town|location|address|school|university|college|major|field of study|company|employer)\b/i;
+
+/** A short page that says the job is closed or does not exist (a long one is a posting that happens to use such words). */
+export const saysJobIsGone = (text: string): boolean =>
+  text.length < 1500 &&
+  /\b(job|position|posting|role|opening|page|listing)\b[^.\n]{0,40}\b(not found|no longer (open|available|active|accepting)|(is|was|has been) (closed|filled|removed)|does(n.t| not) exist)|no longer accepting applications|couldn.t find (anything|the|this|that)\b/i.test(text);
 
 /** The page's text without the lines that are the form's own questions, choices and buttons: what is left is the posting. */
 export function postingOnly(text: string, fields: Pick<FieldIR, 'label' | 'prompt' | 'options'>[]): string {
