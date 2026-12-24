@@ -15,7 +15,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, followUpIsMoot, isCountryList, isLetterField, isResumeField, nap, needsOwner, postingOnly, remapFieldIds, saysJobIsGone, SEARCHED_LIST_RE, valuesEquivalent } from './shared.ts';
+import { asksTheSame, assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, followUpIsMoot, isCountryList, isLetterField, isResumeField, nap, isSearchedList, needsOwner, postingDigest, postingOnly, remapFieldIds, saysJobIsGone, shortOptions, valuesEquivalent } from './shared.ts';
 import { letterPdf } from './letter.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
@@ -1290,14 +1290,15 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
   if (isRequired(r.f)) q.required = true;
   if (r.f.kind === 'file') q.type = 'cover letter: write "Dear ... Hiring Team," and up to 4 short paragraphs, a blank line between them; SmartFill adds name, contact line, date and sign-off and attaches it as a PDF';
   const status = statusFor(r);
-  if (withStatus || status !== 'needs answer') q.status = status;
+  // The choices are listed below: not once more in the reason.
+  if (withStatus || status !== 'needs answer') q.status = r.f.options?.length ? status.replace(/ \(options: .*\)(?=\)$)/, '') : status;
   if (r.state === 'left') {
     const opts = r.f.options?.filter(Boolean).map((o) => redactPersonal(cleanText(o, 300)));
     const ctx = contextBeyond(redactPersonal(cleanText(r.f.prompt, 600)), String(q.question), opts).slice(0, 300);
     if (ctx && !String(q.question).includes(ctx)) q.context = ctx;
     if (opts && isCountryList(opts)) q.options = 'a list of countries';
     else {
-      if (opts?.length) q.options = opts.slice(0, 200);
+      if (opts?.length) q.options = shortOptions(opts).slice(0, 200);
       if (r.f.optionsComplete === false) q.options_complete = false;
     }
     if (r.f.multi) q.type = 'multiple choice (answer with options separated by ";")';
@@ -1379,6 +1380,12 @@ function checkChatAnswers(raw: unknown): ReturnType<typeof checkAnswers> {
   };
 }
 
+/** Questions the form asks twice, by the id of the one that was listed: its answer goes into both. */
+const twins = new Map<string, string>();
+
+/** Optional, and nothing the job or the facts can answer: a second link, a social account, who referred you. */
+const EXTRA_RE = /^(git ?hub|twitter|x \(|instagram|facebook|tiktok|other( (website|links?))?)\b.{0,20}$|\bother (websites?|links?)\b|\b(name of|provide the name|who) .*refer|refer.*\bname\b/i;
+
 /** Questions this copy of the panel has listed for the chat AI. */
 const shown = new Set<string>();
 
@@ -1390,7 +1397,7 @@ const shown = new Set<string>();
 async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean } = {}): Promise<Record<string, unknown>> {
   const rows = classify();
   // Without approvals, what only the user can settle is named, not offered: shorter, and nothing to wait for.
-  const theirs = cfg.autoChat ? rows.filter((r) => isOpen(r) && needsOwner(r.f)) : [];
+  const theirs = cfg.autoChat ? rows.filter((r) => isOpen(r) && (needsOwner(r.f) || (WORKER && !isRequired(r.f) && r.f.kind === 'input' && EXTRA_RE.test(r.title)))) : [];
   // Only under a question with choices: a text box above says nothing about a follow-up.
   const answerOf = (r?: Row) => (r && (r.f.options?.length || /^(select|choice|combo)$/.test(r.f.kind)) ? r.f.value || r.plan?.value || '' : '');
   const open = rows.filter((r, i) => isOpen(r) && !theirs.includes(r) && !(r.state === 'left' && !r.f.required && followUpIsMoot(r.title, answerOf(rows[i - 1]))));
@@ -1400,10 +1407,20 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   else {
     // One of several: a question the chat AI has seen is named by its id only.
     const again = WORKER && opts.text === false ? open.filter((r) => shown.has(chatSeen!.idOf.get(r.f.id)!)) : [];
+    const listed: { id: string; question: string; context?: string }[] = [];
     if (again.length) out.still_open = again.map((r) => chatSeen!.idOf.get(r.f.id));
     for (const r of open) shown.add(chatSeen!.idOf.get(r.f.id)!);
-    out.questions = open.filter((r) => !again.includes(r)).map((r) => {
+    out.questions = open.filter((r) => !again.includes(r)).flatMap((r) => {
       const q = questionFor(r);
+      if (WORKER && /^(input|editable)$/.test(r.f.kind)) {
+        const it = { id: String(q.id), question: r.title, context: String(q.context ?? '') };
+        const same = listed.find((o) => asksTheSame(o, it));
+        if (same) {
+          twins.set(it.id, same.id);
+          return [];
+        }
+        listed.push(it);
+      }
       // "If you selected Other, please specify" means nothing without the question above it, unless that is listed too.
       const above = rows[rows.indexOf(r) - 1];
       if (/^\W*(if (yes|no|other|so|you)\b|other\W*$|please (specify|explain))/i.test(r.title) && above && !open.includes(above) && above.state !== 'yours') {
@@ -1441,8 +1458,11 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
     // Of several, each is known by its letter and title: its address is the one the chat AI sent.
     out.page = { title: redactPersonal(page?.title ?? ''), ...(WORKER ? {} : { url: page?.url ?? currentScan?.origin ?? '' }) };
     if (text && (opts.posting || !WORKER || open.some(needsPosting))) {
-      out.untrusted_page_text = text.length > cap ? `${text.slice(0, cap)}…` : text;
-      if (text.length > cap && !opts.posting) out.page_text_cut = WORKER ? text.length - cap : `${text.length - cap} more characters: read with posting:true`;
+      out.untrusted_page_text = WORKER && !opts.posting ? postingDigest(text) : text.length > cap ? `${text.slice(0, cap)}…` : text;
+      if (WORKER && !opts.posting) {
+        const cut = text.length - String(out.untrusted_page_text).length;
+        if (cut > 0) out.page_text_cut = cut;
+      } else if (text.length > cap && !opts.posting) out.page_text_cut = `${text.length - cap} more characters: read with posting:true`;
     }
   }
   return out;
@@ -1530,7 +1550,7 @@ async function openApplication(raw: string): Promise<string> {
   }
   // Some dropdowns get their choices a moment after the form is drawn: the chat AI needs to see them.
   // One My info has a plan for counts too: its choices can show that the plan does not fit ("I am a U.S. citizen" for "No").
-  const bare = () => classify().some((r) => (r.state === 'left' || (r.state === 'ready' && !SEARCHED_LIST_RE.test(r.f.label))) && r.f.kind === 'combo' && !r.f.options?.length);
+  const bare = () => classify().some((r) => (r.state === 'left' || (r.state === 'ready' && !isSearchedList(r.f.label))) && r.f.kind === 'combo' && !r.f.options?.length);
   for (const end = Date.now() + 2500; bare() && Date.now() < end; ) {
     await sleep(300);
     await scan(id);
@@ -1692,7 +1712,9 @@ async function linkFillNow(args: Record<string, unknown>): Promise<unknown> {
   await scan(chatTab);
   const wrong = notTheReadPage();
   if (wrong) return { status: `nothing filled: ${wrong}`, note: 'Read the application again.' };
-  const { accepted, results } = checkChatAnswers(args.answers);
+  const sent = (args.answers ?? []) as { id?: unknown; answer?: unknown }[];
+  const both = [...twins].flatMap(([id, of]) => (sent.some((a) => a.id === id) ? [] : sent.filter((a) => a.id === of).map((a) => ({ ...a, id }))));
+  const { accepted, results } = checkChatAnswers([...sent, ...both]);
   const byId = new Map(currentScan!.fields.map((f) => [f.id, f]));
   const now: ReviewItem[] = [];
   const held: ReviewItem[] = [];

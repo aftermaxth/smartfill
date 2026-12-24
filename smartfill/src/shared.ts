@@ -447,7 +447,7 @@ const DECLINE_RE = /decline to (self|answer|identify|state)|(don.?t|do not) (wis
  * Even when the chat AI may fill without asking, its answers to these wait for the user.
  */
 export function needsOwner(f: Pick<FieldIR, 'label' | 'options'>): boolean {
-  return OWNER_RE.test(cleanText(f.label, 1000)) || Boolean(f.options?.some((o) => DECLINE_RE.test(o)));
+  return OWNER_RE.test(cleanText(f.label, 1000)) || Boolean(f.options?.some((o) => DECLINE_RE.test(o) || /^(he|she|they)\s*\/\s*(him|her|them)\b/i.test(o)));
 }
 
 export function escapeRe(s: string): string {
@@ -558,9 +558,43 @@ export const isCountryList = (options: string[]): boolean =>
   options.length > 60 && ['albania', 'canada', 'france'].every((c) => options.some((o) => norm(o).toLowerCase() === c));
 
 /** Lists that usually show a few suggestions first and find the rest as you type. */
-export const SEARCHED_LIST_RE = /\b(city|town|location|address|school|university|college|major|field of study|company|employer)\b/i;
+const SEARCHED_LIST_RE = /\b(city|town|location|address|school|university|college|major|field of study|company|employer)\b/i;
 
-/** A short page that says the job is closed or does not exist (a long one is a posting that happens to use such words). */
+/** "Location" and "University" are such lists; "Do you plan to go to graduate school?" is a question with a few answers. */
+export const isSearchedList = (label: string): boolean => {
+  const t = cleanText(label, 200);
+  return SEARCHED_LIST_RE.test(t) && t.length <= 60 && !/^(do|does|did|are|is|was|were|will|would|have|has|had|can|could|how (many|much|long))\b/i.test(t);
+};
+
+const ROLE_RE = /^\W*(about (the|this) (role|job|position|internship|team)\b.*|(role|position|job) (overview|summary|description)\b.*|overview of the role|what you.?ll (do|get to do|be doing)\b.*|what to expect|(key |general |your )?responsibilities\b.*|the role|in this role\b.*)$/im;
+const YEAR_RE = /\b(rising (freshm[ae]n|sophomores?|juniors?|seniors?)|(sophomore|junior|senior)s? (year|standing|or)|(third|fourth|3rd|4th)[- ](or \w+[- ])?year|graduat(e|ing|ion)( date)? (in|between|by|after|before|no later)|(completed|finished)[^.\n]{0,30}\byear|master.?s (student|candidate))\b/i;
+
+/** What an essay needs of a long posting: how the company describes itself, what the job is, and which students it is for. */
+export function postingDigest(text: string, about = 450, role = 550): string {
+  if (text.length <= about + role + 100) return text;
+  const at = ROLE_RE.exec(text)?.index ?? -1;
+  const who = text.split('\n').map((l) => l.trim()).find((l) => YEAR_RE.test(l) && l.length < 400);
+  const main = at > about ? `${text.slice(0, about)}…\n${text.slice(at, at + role)}…` : `${text.slice(0, about + role)}…`;
+  return who && !main.includes(who) ? `${main}\n${who.slice(0, 200)}` : main;
+}
+
+/** One question a form asks twice: the text of each stands above the other. */
+export function asksTheSame(a: { question: string; context?: string }, b: { question: string; context?: string }): boolean {
+  const n = (s?: string) => norm(s ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const [aq, ac, bq, bc] = [n(a.question), n(a.context), n(b.question), n(b.context)];
+  // A long text above a question is cut short.
+  const same = (q: string, c: string) => q === c || (c.length >= 200 && q.startsWith(c));
+  return Boolean(ac && bc) && same(aq, bc) && same(bq, ac) && Math.max(aq.length, bq.length) >= 40;
+}
+
+/** "01/2025", "02/2025", ... forty-eight times over: the first, the last, and the rest that is not a month. */
+export function shortOptions(options: string[]): string[] {
+  const months = options.filter((o) => /^\d{2}\/\d{4}$/.test(o));
+  if (months.length < 12) return options;
+  return [`${months[0]} to ${months.at(-1)}, every month as MM/YYYY`, ...options.filter((o) => !months.includes(o))];
+}
+
+/** A page that says the job is closed or does not exist (a long one is a posting that happens to use such words). */
 export const saysJobIsGone = (text: string): boolean =>
   text.length < 1500 &&
   /\b(job|position|posting|role|opening|page|listing)\b[^.\n]{0,40}\b(not found|no longer (open|available|active|accepting)|(is|was|has been) (closed|filled|removed)|does(n.t| not) exist)|no longer accepting applications|couldn.t find (anything|the|this|that)\b/i.test(text);

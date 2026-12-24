@@ -1,5 +1,5 @@
 import { dialCodeForCountry } from './profile.ts';
-import { expandTemplate, isCountryList, isRealDate, memoryKey, norm, pickOptionMatch, tokenize } from './shared.ts';
+import { expandTemplate, isCountryList, isRealDate, isSearchedList, memoryKey, norm, pickOptionMatch, tokenize } from './shared.ts';
 import type {
   Config,
   FieldIR,
@@ -132,7 +132,7 @@ function parseIsoUtc(iso?: string): number | null {
 }
 
 function parseSingleDateToken(raw: string, fallbackYear: number): { ts: number; hasYear: boolean } | null {
-  const s = norm(raw);
+  const s = norm(raw).replace(/^(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?,?\s+/i, '');
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
   if (m) return { ts: Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])), hasYear: true };
 
@@ -161,7 +161,7 @@ function parseSingleDateToken(raw: string, fallbackYear: number): { ts: number; 
 
 function parseDateRangeOption(opt: string, fallbackYear: number): { start: number; end: number } | null {
   const cleaned = norm(opt).replace(/\(.*?\)/g, '').trim();
-  const sep = /\s+(?:-|–|—|to|through)\s+|(?<=\d)\s*[-–—]\s*(?=\d)/i;
+  const sep = /\s+(?:-|–|—|to|through)\s+|(?<=\d)\s*[-–—]\s*(?=\d)|(?<=\d{4})\s*[-–—]\s*(?=[a-z])/i;
   const parts = cleaned.split(sep).map((p) => p.trim()).filter(Boolean);
   if (parts.length !== 2) return null;
   const s = parseSingleDateToken(parts[0]!, fallbackYear);
@@ -321,12 +321,15 @@ function profileMayAnswer(rule: Rule, title: string): boolean {
 /** "Please list your countries of citizenship" in a text box: a saved Yes or No is the answer to some other question. */
 const NAMES_SOMETHING_RE = /\b(please|kindly) (list|name|provide|specify|enter|state)\b|^\W*(list|name|which|what|how many|when|where)\b/i;
 const saysNothing = (field: FieldIR, title: string, value: string): boolean =>
-  field.kind === 'input' && !field.options?.length && /^(yes|no)$/i.test(value.trim()) && NAMES_SOMETHING_RE.test(title);
+  /^(yes|no)$/i.test(value.trim()) &&
+  ((field.kind === 'input' && !field.options?.length && NAMES_SOMETHING_RE.test(title)) || (field.kind === 'combo' && isSearchedList(title)));
 
 /** A value for a question with fixed choices must be one of them; otherwise the question is better left open. */
 function fitsOptions(field: FieldIR, rule: Rule, value: string): boolean {
   if (field.kind === 'date' && !isRealDate(value.trim())) return false;
   const opts = (field.options ?? []).filter((o) => norm(o));
+  // A choice between spans of dates is settled by both ends (resolveAvailabilityWindow), never by one day.
+  if (rule.type === 'date' && opts.length > 1 && opts.every((o) => parseDateRangeOption(o, 2000))) return false;
   if (rule.key === '__answer__' || rule.type === 'date' || opts.length < 2 || field.optionsComplete === false) return true;
   const fits = (v: string) => 'index' in pickOptionMatch(opts, v);
   return fits(value) || (Boolean(field.multi) && value.split(/\s*[;,\n]\s*/).filter(Boolean).every(fits));

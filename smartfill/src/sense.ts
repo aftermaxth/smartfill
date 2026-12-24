@@ -1,4 +1,4 @@
-import { nap, HINT_ONLY_RE, cleanText, ctaRole, isNameTitle, norm, PROTECTED_RE, SEARCHED_LIST_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { nap, HINT_ONLY_RE, cleanText, ctaRole, isNameTitle, isSearchedList, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -928,7 +928,7 @@ export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
     target.blur?.();
     if (!all.length) continue;
     found = true;
-    const partial = all.length > MAX_OPTIONS || SEARCHED_LIST_RE.test(f.ir.label);
+    const partial = all.length > MAX_OPTIONS || isSearchedList(f.ir.label);
     comboOptionCache.set(f.el, { options: all.slice(0, MAX_OPTIONS), ...(partial ? { optionsComplete: false } : {}), at: performance.now() });
   }
   return found;

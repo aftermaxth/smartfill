@@ -15,7 +15,11 @@ import {
   looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
+  asksTheSame,
   isNameTitle,
+  postingDigest,
+  isSearchedList,
+  shortOptions,
   saysJobIsGone,
   contextBeyond, followUpIsMoot, isLetterField, postingOnly, isResumeField,
   needsOwner,
@@ -766,6 +770,45 @@ test('My info: calendars, questions with two parts, and boxes that want a name, 
 test('isNameTitle: a name explained with "as on your passport" is still a name; an ID number never is', () => {
   for (const s of ['Legal First Name', 'Legal Last Name*', 'Full legal name', 'First Name | first_name', 'Surname']) assert.ok(isNameTitle(s), s);
   for (const s of ['Passport number', 'Name on card', 'Username', 'Legal name and SSN', 'Account name', 'First name of your passport issuer', '']) assert.ok(!isNameTitle(s), s);
+});
+
+test('questions with a few answers are not searched lists, and what does not fit them stays open', () => {
+  for (const s of ['Location', 'University', 'Current company*', 'What city do you live in?']) assert.ok(isSearchedList(s), s);
+  for (const s of ['Do you plan to go to graduate school?', 'Outside of university coursework, what amount of software experience do you have?']) assert.ok(!isSearchedList(s), s);
+  const combo = (label: string, options: string[]) => ({ id: 'x', frameId: 0, signature: 's', kind: 'combo', label, prefix: '', suffix: '', prompt: '', value: '', required: true, protected: false, options }) as never;
+  const cfg = { vars: {}, rules: [
+    { key: 'school', match: 'school|university', value: 'Acme State', priority: -1 },
+    { key: '__answer__', match: 'on-?site|location', value: 'Yes' },
+    { match: 'start date', value: '2027-05-18', type: 'date' },
+  ], profile: { startDate: '2027-05-18', endDate: '2027-08-20' } } as never;
+  assert.equal(resolveField(combo('Do you plan to go to graduate school?', ['Yes, a PhD', 'No, straight to industry', "I'm uncertain"]), 'https://a.test', cfg, {}), null);
+  assert.equal(resolveField(combo('Location', []), 'https://a.test', cfg, {}), null, 'a place is not "Yes"');
+  const spans = ['Monday, May 10, 2027- July 30, 2027', 'Monday, May 17, 2027- August 6, 2027', 'Monday, May 31, 2027- August 20, 2027', 'Monday, June 14, 2027- September 3, 2027'];
+  assert.equal(resolveField(combo('Preferred Internship Start Date', spans), 'https://a.test', cfg, {})?.value, spans[2], 'the span inside the saved dates');
+  assert.equal(resolveField(combo('Preferred Internship Start Date', spans.slice(0, 2)), 'https://a.test', cfg, {}), null, 'none fits: open, not one day typed at it');
+});
+
+test('a question asked twice, a long list of months, and pronoun lists', () => {
+  const long = 'Tell us about your two strongest technical accomplishments from school or work.';
+  assert.ok(asksTheSame({ question: long, context: 'Accomplishments' }, { question: 'Accomplishments*', context: long }));
+  assert.ok(!asksTheSame({ question: 'First example', context: long }, { question: 'Second example', context: long }));
+  assert.ok(!asksTheSame({ question: long }, { question: long }));
+  const essay = `${long} ${long} ${long} ${long}`;
+  assert.ok(asksTheSame({ question: essay, context: 'Values' }, { question: 'Values', context: essay.slice(0, 250) }), 'the text above is cut short');
+  const months = Array.from({ length: 48 }, (_, i) => `${String((i % 12) + 1).padStart(2, '0')}/${2025 + Math.floor(i / 12)}`);
+  assert.deepEqual(shortOptions([...months, 'Not Listed']), ['01/2025 to 12/2028, every month as MM/YYYY', 'Not Listed']);
+  assert.deepEqual(shortOptions(['Yes', 'No']), ['Yes', 'No']);
+  assert.ok(needsOwner({ label: 'She/her', options: ['He/him', 'She/her'] }));
+  assert.ok(!needsOwner({ label: 'Shift', options: ['Day', 'Night'] }));
+});
+
+test('postingDigest: the company, the job and who it is for, not the first screen of a long page', () => {
+  const long = `Robot intern\n${'We build robots for everyone. '.repeat(60)}\nAbout the Role\nYou will test legs. ${'More work. '.repeat(100)}\nMust be a rising senior in an engineering program.\n${'Benefits. '.repeat(100)}`;
+  const d = postingDigest(long);
+  assert.ok(d.startsWith('Robot intern') && /About the Role\nYou will test legs/.test(d) && /rising senior/.test(d), d);
+  assert.ok(d.length < 1250, String(d.length));
+  assert.equal(postingDigest('Short posting.'), 'Short posting.');
+  assert.ok(postingDigest('x'.repeat(5000)).length <= 1001);
 });
 
 test('saysJobIsGone: a closed job, not a posting that uses the same words', () => {
