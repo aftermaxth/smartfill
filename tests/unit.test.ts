@@ -788,6 +788,14 @@ test('questions with a few answers are not searched lists, and what does not fit
   assert.equal(resolveField(combo('Preferred Internship Start Date', spans.slice(0, 2)), 'https://a.test', cfg, {}), null, 'none fits: open, not one day typed at it');
 });
 
+test('"If ... Other, please explain" does not get the answer of the question above it', () => {
+  const box = (label: string) => ({ id: 'x', frameId: 0, signature: 's', kind: 'input', label, prefix: '', suffix: '', prompt: '', value: '', required: false, protected: false }) as never;
+  const cfg = { vars: {}, rules: [{ match: 'citizenship status', value: 'US Citizen' }, { match: 'conference.*\\bother\\b', value: 'Careers page' }], profile: {} } as never;
+  assert.equal(resolveField(box('Citizenship Status'), 'https://a.test', cfg, {})?.value, 'US Citizen');
+  assert.equal(resolveField(box('If Citizenship Status Other, please explain:'), 'https://a.test', cfg, {}), null);
+  assert.equal(resolveField(box('If "Industry Conference" or "Other," please specify'), 'https://a.test', cfg, {})?.value, 'Careers page');
+});
+
 test('a question asked twice, a long list of months, and pronoun lists', () => {
   const long = 'Tell us about your two strongest technical accomplishments from school or work.';
   assert.ok(asksTheSame({ question: long, context: 'Accomplishments' }, { question: 'Accomplishments*', context: long }));

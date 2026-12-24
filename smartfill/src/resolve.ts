@@ -312,8 +312,12 @@ const FOLLOW_UP_RE = /^\W*(optional\W+)?if (yes|no|so|other|you (selected|answer
 const WRITING_RE =
   /\b(tell us|describe|explain|elaborate|expand on|comments?|accomplishments?|achievements?|in your own words|why (do|did|are|would|should)|what (about|excites|interests|motivates|draws))\b/i;
 
+/** "If citizenship status is Other, please explain": only an answer meant for the other case belongs here, not the status itself. */
+const IF_OTHER_RE = /^\W*(optional\W+)?if\b[^?]{0,60}\bother\b[^?]*\b(explain|specify|describe)\b/i;
+
 /** May this rule answer this question at all? My info only; the user's own rules and saved answers say what they mean. */
 function profileMayAnswer(rule: Rule, title: string): boolean {
+  if (IF_OTHER_RE.test(title) && !/\bother\b|\bif\b|specify|explain/i.test(rule.match.replace(/\\[bW]/g, ' '))) return false;
   if (!rule.key || rule.key === '__answer__' || rule.key === 'coverLetter') return true;
   return !FOLLOW_UP_RE.test(title) && !WRITING_RE.test(title);
 }
