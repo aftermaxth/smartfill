@@ -1,4 +1,4 @@
-import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
@@ -108,7 +108,14 @@ function focusEl(el: Element): void {
 
 const COMBO_OPT_SEL = '[role="option"], [role="menuitem"], [data-option], .select__option';
 
+/** Look-alikes that were on the page before a dropdown was opened (Yes / No buttons of other questions): not its choices. */
+let shownBefore: Set<Element> | null = null;
+
 function visibleComboOptions(scopeRoot?: Element | null): Element[] {
+  return comboOptionsIn(scopeRoot).filter((o) => !shownBefore?.has(o));
+}
+
+function comboOptionsIn(scopeRoot?: Element | null): Element[] {
   const raw = (
     scopeRoot
       ? [...scopeRoot.querySelectorAll(COMBO_OPT_SEL)]
@@ -290,6 +297,20 @@ async function applyPhoneCountry(countryEl: Element, dial: string): Promise<void
 
 /** Pick one choice in a dropdown: open it, find the option, click it (never a button that sends the form). */
 async function writeComboOne(f: SensedField, val: string): Promise<string | void> {
+  const isOpen = [f.el, f.el.querySelector('input')].some((x) => x?.getAttribute('aria-expanded') === 'true');
+  const box = f.el.closest('.select__container, .ef-combo, [class*="combobox"]') ?? f.anchor;
+  shownBefore = isOpen
+    ? null
+    : // A menu left open is still this dropdown's: only other questions' buttons and labels are ruled out.
+      new Set(queryAllDeep('button[data-option], button[class*="option"], label[class*="option"], [aria-pressed]').filter((o) => isBoxVisible(o) && !box.contains(o) && !o.closest('[role="listbox"], [role="menu"]')));
+  try {
+    return await pickInCombo(f, val);
+  } finally {
+    shownBefore = null;
+  }
+}
+
+async function pickInCombo(f: SensedField, val: string): Promise<string | void> {
   const trigger = f.el;
   const inner = (trigger.matches('input') ? trigger : trigger.querySelector('input')) as HTMLInputElement | null;
   const scopeContainer = trigger.closest('.select__container, .ef-combo, .iti__country-container, [class*="combobox"]');
@@ -331,6 +352,8 @@ async function writeComboOne(f: SensedField, val: string): Promise<string | void
     }
   }
   if (!opts.length) opts = visibleComboOptions();
+  // Its choices are known from the scan, so a list is coming: some pages draw it a moment later.
+  if (!opts.length && f.ir.options?.length) opts = await waitForOptionList(val, scopeContainer, 500);
 
   if (opts.length) {
     const pick = pickOptionMatch(
@@ -582,7 +605,7 @@ const DRIVERS: Driver[] = [
           members.length > 1 &&
           members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
         const hits = members.filter(
-          (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
+          (m) => isPicked(m)
         );
         if (!hits.length) return '';
         const labels = hits
@@ -590,7 +613,7 @@ const DRIVERS: Driver[] = [
           .filter(Boolean);
         return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
       }
-      const checked = (f.el as HTMLInputElement).checked || f.el.getAttribute('aria-checked') === 'true';
+      const checked = isPicked(f.el);
       return checked ? 'true' : 'false';
     },
     write: async (f, val) => {
@@ -601,7 +624,7 @@ const DRIVERS: Driver[] = [
         members.length === 1 &&
         ((f.el as HTMLInputElement).type === 'checkbox' || ['checkbox', 'switch'].includes(f.el.getAttribute('role') ?? ''));
       if (isSingleCheckbox) {
-        const cur = (f.el as HTMLInputElement).checked || f.el.getAttribute('aria-checked') === 'true';
+        const cur = isPicked(f.el);
         if (cur !== yes) safeClick(f.el as HTMLElement);
         return;
       }
@@ -627,12 +650,12 @@ const DRIVERS: Driver[] = [
       if (single.hit) {
         if (isCheckboxGroup) {
           for (const m of members) {
-            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            const cur = isPicked(m);
             if (cur !== (m === single.hit)) safeClick(m as HTMLElement);
           }
           return primaryLabel(single.hit);
         }
-        const already = (single.hit as HTMLInputElement).checked || single.hit.getAttribute('aria-checked') === 'true';
+        const already = isPicked(single.hit);
         if (!already) safeClick(single.hit as HTMLElement);
         return;
       }
@@ -645,7 +668,7 @@ const DRIVERS: Driver[] = [
         if (found.length > 1 && found.every((r) => r.hit)) {
           const pickedSet = new Set(found.map((r) => r.hit!));
           for (const m of members) {
-            const cur = (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true';
+            const cur = isPicked(m);
             if (cur !== pickedSet.has(m)) safeClick(m as HTMLElement);
           }
           return [...pickedSet].map(primaryLabel).join(', ');

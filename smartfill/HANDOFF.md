@@ -194,6 +194,21 @@ folder in Claude Desktop (the helper changed).
 Release: no listing, privacy or permission changes. Upload `dist/smartfill-3.4.1.zip`. The chat-link helper did not
 change (it stays 3.4.0), so there is nothing to reinstall for it.
 
+### After 3.4.1 (not released): filling without asking, stored resume, real Lever and Ashby forms
+
+* **`cfg.autoChat`** ("Let my chat AI fill without asking me each time"). Off by default; only the checkbox sets it
+  (`saveAdvancedJson` ignores it). `linkFillNow` / `linkNextNow` fill only the page and the questions the chat AI read
+  (`chatSeen`: tab, page id, signatures). `needsOwner` questions (consent, signature, self-identification) are listed in
+  `left_for_the_user`; answers to them wait in the panel. Nothing is remembered. My info and the resume go in too.
+* **Resume.** `chrome.storage.local.resume`, attached by `attachFile` to an `isResumeField` upload once per page. What the
+  site then fills from it (`siteFilled`) is corrected by My info, or offered to the chat AI without the value.
+* **Question titles.** `titleAbove` and `headingBefore` in `sense.ts`; `optionLabel` names a choice everywhere.
+  `readSlowLists` opens a dropdown whose list is drawn late, at most three times and never while the user is typing.
+* **Tests.** `npm run test:e2e` runs five parts at once, each with its own browser; `node tests/e2e.mjs auto` runs one.
+
+Release: privacy policy, manifest description and listing text change ("you approve every answer" is now the default,
+not a promise). Bump the version, run `npm run dist`, and update `store/LISTING.md` and the site.
+
 ### Security status against SECURITY_RESEARCH.md
 
 | Item | Status |

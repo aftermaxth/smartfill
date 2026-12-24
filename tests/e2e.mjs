@@ -1358,6 +1358,7 @@ async function run() {
           ['Which rocket size have you built?', 'Small/Large', ''],
           ['Rocket clubs', 'Team A/Team B', ''],
           ['Who told you about us?', 'Campus visit/Referral/Other', ''],
+          ['Can you travel to launches?', 'Yes/No', ''],
         ],
         JSON.stringify(named.questions)
       );
@@ -1367,9 +1368,11 @@ async function run() {
           { id: idIn(named, /Rocket clubs/), answer: 'Team A; Team B' },
           { id: idIn(named, /find us/), answer: 'Friend' },
           { id: idIn(named, /told you/), answer: 'Referral' },
+          { id: idIn(named, /travel/), answer: 'No' },
         ],
       });
-      assert.equal(picked.your_answers_filled, 4, JSON.stringify(picked));
+      assert.equal(picked.your_answers_filled, 5, JSON.stringify(picked));
+      assert.deepEqual(await page.locator('#travel button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-pressed'))), ['false', 'true']);
       assert.equal(await page.locator('#late').inputValue(), 'Referral');
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input:checked')].map((x) => x.id || x.value)), ['Friend', 'r-1', 'c-0', 'c-1']);
       assert.equal(await page.evaluate(() => window.__submitted), 0);

@@ -516,3 +516,20 @@ export function contextBeyond(prompt: string, title: string, options: string[] =
 /** A list of the world's countries: no need to send it to the chat AI, or to see all of it. */
 export const isCountryList = (options: string[]): boolean =>
   options.length > 60 && ['albania', 'canada', 'france'].every((c) => options.some((o) => norm(o).toLowerCase() === c));
+
+/** The page's text without the lines that are the form's own questions, choices and buttons: what is left is the posting. */
+export function postingOnly(text: string, fields: Pick<FieldIR, 'label' | 'prompt' | 'options'>[]): string {
+  const flat = (s: string) => norm(s.replace(/[*✱]/g, ' ')).toLowerCase();
+  const form = fields.map((f) => flat(`${f.label} | ${f.prompt} | ${(f.options ?? []).join(' | ')}`));
+  const whole = new Set(fields.flatMap((f) => [...f.label.split(' | '), f.prompt, ...(f.options ?? [])].map(flat)));
+  const upload = /^(upload( a)? file|attach|browse|choose file|or drag and drop( here)?|submit( your)? application|loading\.*|select\.*)$/;
+  // The equal-opportunity notice above the self-identification questions says nothing about the job.
+  const legal = /regard to race|equal (employment )?opportunit|self-?identif|federal contractor|voluntary|protected veteran|vevraa|omb control/;
+  return text
+    .split('\n')
+    .filter((l) => {
+      const t = flat(l);
+      return t && !upload.test(t) && !legal.test(t) && !whole.has(t) && !(t.length >= 20 && form.some((f) => f.includes(t)));
+    })
+    .join('\n');
+}

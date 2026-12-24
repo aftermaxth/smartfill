@@ -1,5 +1,5 @@
 import { applyDriver } from './drivers.ts';
-import { inspectDom, readSlowLists, sensePage, type SenseResult } from './sense.ts';
+import { COOKIE_RE, inspectDom, readSlowLists, sensePage, type SenseResult } from './sense.ts';
 import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep, remapFieldIds } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
@@ -15,7 +15,7 @@ function visiblePageText(max: number): string {
   const isConcealed = (el: Element): boolean => {
     const hit = concealed.get(el);
     if (hit !== undefined) return hit;
-    let v = SKIP_TEXT_IN.has(el.tagName.toUpperCase());
+    let v = SKIP_TEXT_IN.has(el.tagName.toUpperCase()) || (el.matches('[role="dialog"]') && COOKIE_RE.test(`${el.id} ${el.className} ${(el.textContent ?? '').slice(0, 300)}`));
     if (!v && el instanceof HTMLElement) {
       const cv = (el as unknown as { checkVisibility?: (o: object) => boolean }).checkVisibility;
       if (cv && !cv.call(el, { checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true })) v = true;

@@ -30,10 +30,15 @@
       <div><span><input type="checkbox" id="c-1" name="Team B"></span><label for="c-1">Team B</label></div></fieldset>
     <fieldset class="q"><label class="question-title" for="none-3">Who told you about us?</label>
       <div><input role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..." id="late"></div></fieldset>
+    <div class="q"><label class="question-title" for="none-4">Can you travel to launches?</label><div role="group" id="travel">
+      <button type="button" class="yesno-option" aria-pressed="false" data-option="yes">Yes</button><button type="button" class="yesno-option" aria-pressed="false" data-option="no">No</button><input type="checkbox" tabindex="-1" style="position: absolute; width: 1px; height: 1px; opacity: 0"></div></div>
     <button type="submit">Submit application</button>
   </form>
   <script>
     window.__submitted = 0;
+    for (const b of document.querySelectorAll('#travel button')) {
+      b.addEventListener('click', () => document.querySelectorAll('#travel button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))));
+    }
     // A dropdown whose list is drawn a moment after it opens, as React does.
     const late = document.getElementById('late');
     let menu = null;

@@ -197,6 +197,18 @@ function singleQuestionHeading(anchor: Element, ownEls: Element[]): string {
   return '';
 }
 
+/** Is this choice taken? Radio buttons, ARIA choices and pressed Yes / No buttons. */
+export const isPicked = (m: Element): boolean =>
+  (m as HTMLInputElement).checked === true || m.getAttribute('aria-checked') === 'true' || m.getAttribute('aria-pressed') === 'true';
+
+/** A question answered with a pair of Yes / No buttons (Ashby): those buttons, or null for any other button. */
+function yesNoButtons(el: Element): Element[] | null {
+  if (!el.matches('button[type="button"][aria-pressed]') || !el.parentElement) return null;
+  const pair = [...el.parentElement.children].filter((b) => b.matches('button[type="button"][aria-pressed]'));
+  const said = pair.map((b) => norm(b.textContent).toLowerCase());
+  return pair.length <= 4 && said.includes('yes') && said.includes('no') ? pair : null;
+}
+
 /** What a choice says: its own <label> (around it or by for=), else its aria-label, text or value. */
 export function optionLabel(m: Element): string {
   const root = m.getRootNode() as Document | ShadowRoot;
@@ -595,7 +607,7 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
         members.length > 1 &&
         members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
       const checked = members.filter(
-        (m) => (m as HTMLInputElement).checked || m.getAttribute('aria-checked') === 'true'
+        (m) => isPicked(m)
       );
       if (!checked.length) return '';
       const labels = checked
@@ -603,7 +615,7 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
         .filter(Boolean);
       return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
     }
-    const isChecked = (el as HTMLInputElement).checked || el.getAttribute('aria-checked') === 'true';
+    const isChecked = isPicked(el);
     return isChecked ? 'true' : '';
   }
   if (kind === 'file') return (el as HTMLInputElement).files?.length ? 'attached' : '';
@@ -973,7 +985,7 @@ function isTypedBox(el: Element): boolean {
   return false;
 }
 
-const COOKIE_RE = /cookie|gdpr|onetrust|consent-?(banner|manager)|\bcc-(window|banner)\b/i;
+export const COOKIE_RE = /cookie|gdpr|onetrust|consent-?(banner|manager)|\bcc-(window|banner)\b/i;
 
 /**
  * A dialog that is not in the way of the form: a cookie notice (Lever and Ashby show one as role="dialog"), or a
@@ -998,7 +1010,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
   walkElements(scopeRoot ?? document, (el) => {
     if (!el.matches(ANY_INTEREST_SEL)) return;
     if (!scopeRoot && el.matches(DIALOG_SEL)) allDialogs.push(el);
-    if (el.matches(CONTROL_SEL)) rawNodes.push(el);
+    if (el.matches(CONTROL_SEL) || yesNoButtons(el)) rawNodes.push(el);
     if (el.matches(BUTTON_SEL)) rawButtons.push(el);
   });
   for (const d of allDialogs) {
@@ -1119,6 +1131,16 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
         ...(probed.options ? { options: probed.options } : {}),
         ...(probed.optionsComplete === false ? { optionsComplete: false } : {}),
       });
+      continue;
+    }
+
+    const pair = yesNoButtons(el);
+    if (pair) {
+      const box = el.parentElement!;
+      if (!isBoxVisible(el) || pair.every((b) => (b as HTMLButtonElement).disabled)) continue;
+      // The box can also hold a hidden checkbox that mirrors the answer.
+      [...pair, ...box.querySelectorAll('input')].forEach((b) => claimed.add(b));
+      pending.push({ el, anchor: box, kind: 'choice', rect: box.getBoundingClientRect(), groupEls: pair, options: pair.map(optionLabel) });
       continue;
     }
 
@@ -1248,7 +1270,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     let human = parts.human;
     // "X = [box] ohm" already says what goes in the box: the words beside it win over a heading above.
     if (human.every((x) => HINT_ONLY_RE.test(x)) && (human.length || isGroup || !prefix)) {
-      const above = titleAbove(groupEls?.length ? groupEls : [el]);
+      const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [el]);
       const head = HINT_ONLY_RE.test(above) ? headingBefore(groupEls?.[0] ?? el) : '';
       if (head || above) human = [head || above];
     }

@@ -14,7 +14,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, needsOwner, remapFieldIds } from './shared.ts';
+import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, needsOwner, postingOnly, remapFieldIds } from './shared.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
 /* =========================================================================
@@ -824,6 +824,22 @@ function expireReview(reason: string): void {
 }
 
 let scanSeq = 0;
+/** Less than this is a page's heading, not a job posting. */
+const POSTING_MIN = 600;
+/** The posting the user came from, when its form is on a page of its own (Lever, Workday). Kept in memory only. */
+let lastPosting: { tabId: number; url: string; text: string } | null = null;
+
+async function rememberPosting(tabId: number): Promise<void> {
+  const page = await pageTextTab(tabId).catch(() => null);
+  if (page && page.text.length >= POSTING_MIN) lastPosting = { tabId, url: page.url.replace(/\/$/, ''), text: page.text };
+}
+
+/** What to read about the job on this page: its own text without the form, or else the posting it belongs to. */
+function postingText(tabId: number, page: { url: string; text: string }): string {
+  if (lastPosting?.tabId === tabId && page.url.startsWith(`${lastPosting.url}/`)) return lastPosting.text;
+  return postingOnly(page.text, currentScan?.fields ?? []);
+}
+
 async function scan(tabId?: number): Promise<void> {
   const seq = ++scanSeq;
   setLog('Scanning active page...');
@@ -867,6 +883,7 @@ async function scan(tabId?: number): Promise<void> {
       if (review && !review.items.length) expireReview('The questions changed, so the suggested answers were dropped.');
     }
     currentScan = res;
+    if (res.fields.length < 3) void rememberPosting(res.tabId);
     setLog(`Scanned ${res.frames.length} frame(s), ${res.fields.length} field(s)${res.hasModal ? ' [MODAL ACTIVE]' : ''}.`);
     setStatus(res.fields.length ? `Found ${plural(res.fields.length, 'question')}.` : 'No questions found.', 'info');
   } catch (e) {
@@ -1303,7 +1320,7 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   }
   if ((open.length && opts.text !== false) || opts.posting) {
     const page = currentScan ? await pageTextTab(currentScan.tabId).catch(() => null) : null;
-    const text = redactPersonal(page?.text ?? '');
+    const text = page && currentScan ? redactPersonal(postingText(currentScan.tabId, page)) : '';
     const cap = opts.posting ? POSTING_LONG : POSTING_SHORT;
     out.page = { title: redactPersonal(page?.title ?? ''), url: page?.url ?? currentScan?.origin ?? '' };
     if (text) out.untrusted_page_text = text.length > cap ? `${text.slice(0, cap)}…` : text;

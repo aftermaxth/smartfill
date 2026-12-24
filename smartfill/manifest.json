@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SmartFill",
   "version": "3.4.1",
-  "description": "Fills job applications from info you save once. AI help is optional and you approve every answer. Never submits forms.",
+  "description": "Fills job applications from info you save once. AI is optional: you approve its answers unless you turn that off. Never submits.",
   "minimum_chrome_version": "120",
   "icons": {
     "16": "icons/icon16.png",

@@ -1,8 +1,8 @@
-<!-- Keep this in step with the code: it matches SmartFill 3.2.0. Fill in the contact line, publish it at a
+<!-- Keep this in step with the code: it matches the version after 3.4.1. Fill in the contact line, publish it at a
      stable public URL, and put that URL in the Chrome Web Store dashboard (Privacy practices tab). -->
 # SmartFill privacy policy
 
-Last updated: 17 December 2026
+Last updated: 24 December 2026
 
 SmartFill is a Chrome extension that helps you fill in job applications. It never submits a form for you.
 The SmartFill developers do not run a server and receive none of your data: no account, no analytics, no tracking,
@@ -18,9 +18,11 @@ Stored in Chrome's extension storage (`chrome.storage.local`) on this device onl
 - **Rules** you wrote in Advanced, and **site memory** (values remembered per website, stored with that website's
   address).
 - **Your Gemini API key**, if you add one.
+- **Your resume file**, if you choose one in My info. SmartFill puts it in the resume field of a form you fill, which
+  gives it to that website as if you had uploaded it. It is never given to a chat AI or to Google.
 
 This storage is not encrypted by SmartFill (encryption with a passphrase is planned). Anyone who can use your
-Windows, macOS or Linux account can read it. Remove it at any time: clear My info, use "Forget" on saved answers,
+Windows, macOS or Linux account can read it. Remove it at any time: clear My info, remove the resume there, use "Forget" on saved answers,
 "Forget site memory" in Advanced, or remove the extension.
 
 The link to a chat AI uses a session token kept in `chrome.storage.session`, which Chrome deletes when the
@@ -55,7 +57,12 @@ the one-time code it shows you. While linked, and when the chat AI asks, SmartFi
 - the number of secret fields (passwords, card, bank and ID numbers, codes), but not what they say.
 
 It never gives the chat AI your saved info, the values already in the form, or anything about secret fields.
-Answers the chat AI suggests are shown to you first; nothing is filled until you approve it. The link runs only
+Answers the chat AI suggests are shown to you first; nothing is filled until you approve it.
+
+You can turn that step off with "Let my chat AI fill without asking me each time" in My info (off unless you tick it).
+Then the chat AI's answers, your saved info and your resume go into the form when the chat AI fills it, and the chat AI
+is told what was filled, still without your contact details or the values in the form. Consent, signature and
+self-identification answers still wait for you, and SmartFill still never submits. The link runs only
 on your own computer (`127.0.0.1`); what the chat AI does with the information is covered by that AI provider's
 terms and privacy policy.
 

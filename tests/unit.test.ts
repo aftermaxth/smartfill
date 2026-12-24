@@ -15,7 +15,7 @@ import {
   looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
-  contextBeyond, isResumeField,
+  contextBeyond, postingOnly, isResumeField,
   needsOwner,
   norm,
   signatureOf,
@@ -689,4 +689,12 @@ test('My info answers only what a question really asks (real Lever and Ashby wor
   assert.equal(plan('Current school or university:'), 'Pacific Northwest Institute');
   assert.equal(plan('Will you require visa sponsorship?', ['Yes', 'No']), 'No');
   assert.equal(plan('Portfolio'), 'https://jordan-vance.example.test');
+});
+
+test('postingOnly: the form\'s own words are not sent twice', () => {
+  const fields = [
+    { label: 'Why us? | cards[1]', prompt: 'Why us? *', options: undefined },
+    { label: 'Can you travel?', prompt: '', options: ['Yes', 'No'] },
+  ];
+  assert.equal(postingOnly('Robot Test Intern\nYou will break robots.\nWhy us?\n✱\nCan you travel?\nYes\nNo\nUpload File', fields), 'Robot Test Intern\nYou will break robots.');
 });

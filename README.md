@@ -36,6 +36,9 @@ To run it from source instead:
 - **Optional AI.** Your own Google Gemini key drafts answers to open questions, or "Ask a chat AI" copies them for any
   chat assistant. Every AI answer is shown to you for approval before anything is filled. The optional
   [chat link](chat-link/README.md) connects an MCP client such as Claude to the panel.
+- **Filling without asking (off by default).** Tick "Let my chat AI fill without asking me each time" under My info and
+  a linked chat AI fills the open application by itself: its answers, your info and your saved resume. Consent,
+  signature and self-identification questions still wait for you, and so does Submit.
 
 What leaves your computer, and when, is spelled out in the [privacy policy](PRIVACY.md).
 
