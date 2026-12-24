@@ -1,5 +1,5 @@
-import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, noteDriverWrite, queryAllDeep, tagChips, type SensedField } from './sense.ts';
-import { norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent } from './shared.ts';
+import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
 /** Clicks for filling only: never the page's own Submit / Apply / Next button, whatever a value says. */
@@ -121,8 +121,12 @@ function visibleComboOptions(scopeRoot?: Element | null): Element[] {
       ? [...scopeRoot.querySelectorAll('[class*="option"]')]
       : queryAllDeep('[class*="option"]')
   ).filter(isBoxVisible);
-  return fb.filter((o) => !fb.some((other) => other !== o && o.contains(other)));
+  // A form's own radio buttons and checkboxes are often called "option" too: those belong to other questions.
+  const list = fb.filter((o) => !o.closest('label') && !o.matches('input, select, textarea') && !o.querySelector('input, select, textarea, label'));
+  return list.filter((o) => !list.some((other) => other !== o && o.contains(other)));
 }
+
+const TYPEAHEAD_MS = 3000;
 
 function waitForOptionList(
   want: string,
@@ -169,6 +173,7 @@ class NoMatchError extends Error {}
 
 function choiceTexts(m: Element): string[] {
   return [
+    optionLabel(m),
     m.closest('label')?.textContent,
     (m as HTMLInputElement).value,
     m.getAttribute('aria-label'),
@@ -176,62 +181,6 @@ function choiceTexts(m: Element): string[] {
   ]
     .map((t) => norm(t).toLowerCase())
     .filter(Boolean);
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Case-insensitive whole-word containment ("no" is in "no, thanks" but not in "not sure"). */
-export function containsWord(hay: string, needle: string): boolean {
-  if (!needle) return false;
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(needle)}($|[^\\p{L}\\p{N}])`, 'iu').test(hay);
-}
-
-/**
- * Option matching precedence:
- * 1. Exact case-insensitive normalized match
- * 2. Unique word-bounded prefix match ("No" matches "No, thanks", never "Not applicable")
- * 3. Unique whole-word match
- * Ambiguous or missing matches return an error listing candidate options.
- */
-export function pickOptionMatch(
-  candidates: string[],
-  want: string
-): { index: number } | { error: string } {
-  const normOpts = candidates.map((c) => norm(c));
-  const w = norm(want);
-  const wLow = w.toLowerCase();
-  if (!wLow) return { error: `No option matches "${want}"` };
-
-  const exactIdx = normOpts.findIndex((o) => o.toLowerCase() === wLow);
-  if (exactIdx >= 0) return { index: exactIdx };
-
-  const prefixRe = new RegExp(`^${escapeRe(w)}(?=$|[^\\p{L}\\p{N}])`, 'iu');
-  const prefixHits: number[] = [];
-  for (let i = 0; i < normOpts.length; i++) {
-    if (normOpts[i] && prefixRe.test(normOpts[i]!)) prefixHits.push(i);
-  }
-  if (prefixHits.length === 1) return { index: prefixHits[0]! };
-  if (prefixHits.length > 1) {
-    const cands = prefixHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
-    return { error: `Ambiguous option for "${want}": ${cands}` };
-  }
-
-  const wordHits: number[] = [];
-  for (let i = 0; i < normOpts.length; i++) {
-    if (normOpts[i] && containsWord(normOpts[i]!, w)) wordHits.push(i);
-  }
-  if (wordHits.length === 1) return { index: wordHits[0]! };
-  if (wordHits.length > 1) {
-    const cands = wordHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
-    return { error: `Ambiguous option for "${want}": ${cands}` };
-  }
-
-  const preview = normOpts.filter(Boolean).slice(0, 8).join(' | ');
-  return {
-    error: preview ? `No option matches "${want}" (options: ${preview})` : `No option matches "${want}"`,
-  };
 }
 
 function parseNumber(val: string): number | null {
@@ -398,7 +347,9 @@ async function writeComboOne(f: SensedField, val: string): Promise<string | void
   if (inner) {
     setNativeValue(inner, val);
     if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
-    const waited = await waitForOptionList(val, scopeContainer);
+    // A type-ahead (city, school) often asks a server for its list: that takes longer than opening a menu.
+    const typeahead = /list|both/.test(inner.getAttribute('aria-autocomplete') ?? '') && !f.ir.options?.length;
+    const waited = await waitForOptionList(val, scopeContainer, typeahead ? TYPEAHEAD_MS : undefined);
     if (waited.length) {
       const pick = pickOptionMatch(
         waited.map((o) => norm(o.textContent)),
@@ -430,6 +381,41 @@ async function writeComboOne(f: SensedField, val: string): Promise<string | void
     throw new NoMatchError(pick.error);
   }
   throw new NoMatchError(`No option matches "${val}"`);
+}
+
+const SUGGEST_SEL = '[class*="dropdown"], [class*="suggest"], [class*="autocomplete"], [class*="typeahead"], [role="listbox"]';
+
+/** The list a plain text box fills with suggestions as you type (no ARIA on it), or null. */
+function suggestBox(inp: Element): Element | null {
+  for (let cur = inp.parentElement, i = 0; cur && i < 2; cur = cur.parentElement, i++) {
+    if (cur.querySelectorAll('input:not([type="hidden"]), textarea, select').length !== 1) return null;
+    const box = [...cur.querySelectorAll(SUGGEST_SEL)].find((b) => !b.contains(inp) && !b.matches('button, a, svg, svg *'));
+    if (box) return box;
+  }
+  return null;
+}
+
+/**
+ * Pick from such a list. Sites like Lever search on a key press and empty the box when you leave it without
+ * picking, so typed text alone is lost. Returns the picked text, or null when no suggestion fits.
+ */
+async function pickSuggestion(inp: HTMLInputElement, box: Element, val: string): Promise<string | null> {
+  emitKeys(inp, val.slice(-1));
+  for (const started = performance.now(); performance.now() - started < TYPEAHEAD_MS; ) {
+    await sleep(60);
+    const leaves = [...box.querySelectorAll('*')].filter((o) => !o.children.length && norm(o.textContent) && isBoxVisible(o));
+    const pick = pickOptionMatch(leaves.map((o) => norm(o.textContent)), val);
+    if ('index' in pick) {
+      const opt = leaves[pick.index]!;
+      const txt = norm(opt.textContent);
+      opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      if (!sendsForm(opt)) (opt as HTMLElement).click?.();
+      await sleep(20);
+      return txt;
+    }
+    if (pick.error.startsWith('Ambiguous')) return null;
+  }
+  return null;
 }
 
 const DRIVERS: Driver[] = [
@@ -600,7 +586,7 @@ const DRIVERS: Driver[] = [
         );
         if (!hits.length) return '';
         const labels = hits
-          .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+          .map(optionLabel)
           .filter(Boolean);
         return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
       }
@@ -623,7 +609,7 @@ const DRIVERS: Driver[] = [
         members.length > 1 &&
         members.every((m) => (m as HTMLInputElement).type === 'checkbox' || m.getAttribute('role') === 'checkbox');
       const primaryLabel = (m: Element) =>
-        norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent);
+        optionLabel(m);
       const primaryLabels = members.map(primaryLabel);
       const findMember = (q: string): { hit: Element | null; error?: string } => {
         const res = pickOptionMatch(primaryLabels, q);
@@ -814,7 +800,15 @@ const DRIVERS: Driver[] = [
       }
       focusEl(inp);
       setNativeValue(inp, targetVal);
+      const box = inp instanceof HTMLInputElement ? suggestBox(inp) : null;
+      const picked = box && (await pickSuggestion(inp as HTMLInputElement, box, targetVal));
+      if (picked) return picked;
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
+      if (box) {
+        // Nothing fitted: say so if the site emptied the box, rather than type it in again.
+        await sleep(200);
+        return targetVal;
+      }
       if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;
       await sleep(10);
       if (valuesEquivalent(norm(inp.value), targetVal, 'input')) return targetVal;

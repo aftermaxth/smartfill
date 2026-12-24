@@ -376,3 +376,143 @@ export function checkProposal(f: FieldIR, raw: unknown): ProposalCheck {
   if (f.kind === 'spin' && !/^-?\d+(\.\d+)?$/.test(v.replace(/[,\s]/g, ''))) return { ok: false, reason: 'must be a number' };
   return { ok: true, value: v };
 }
+
+const RESUME_RE = /(?<![a-z])(r[eé]sum[eé]|cv|curriculum vitae)(?![a-z])/i;
+const NOT_RESUME_RE = /cover letter|transcript|portfolio|work sample|auto-?\s?fill|parse|import|additional|another|other (file|document)/i;
+
+/** An upload field that asks for the user's resume (not a cover letter, a transcript, or an "autofill from resume" helper). */
+export function isResumeField(f: Pick<FieldIR, 'kind' | 'protected' | 'label' | 'prompt'>): boolean {
+  if (f.kind !== 'file' || f.protected) return false;
+  const label = cleanText(f.label, 300);
+  if (RESUME_RE.test(label)) return !NOT_RESUME_RE.test(label);
+  // "Attach" / "Upload file" says nothing by itself: the words around it do.
+  if (label.trim() && !/^\W*(attach|upload|choose|browse|select|drop|drag|file)/i.test(label)) return false;
+  const near = cleanText(f.prompt, 200);
+  return RESUME_RE.test(near) && !NOT_RESUME_RE.test(near);
+}
+
+const OWNER_RE = new RegExp(
+  [
+    'certif(y|ies)\\b', 'attest', 'acknowledg', 'i (have read|agree|consent|understand|accept|authorize)\\b', 'agree to', '\\bconsent',
+    'signature', '\\be-?sign', 'sign(ed)? (here|below|by)\\b', 'terms (of|and)\\b', 'privacy (policy|notice|statement)', 'text messages?\\b', '\\bsms\\b',
+    '\\bgender', '\\bsex\\b', 'sexual', 'pronoun', '\\brace\\b', 'racial', 'ethnic', 'hispanic', 'latin[oax]\\b', 'veteran', 'disabilit', 'disabled',
+    'transgender', 'lgbt', 'religio', '\\bage (range|group|bracket)', 'your age\\b', 'criminal', 'convict', 'felony', 'background check', 'drug (test|screen)', 'non-?compete', 'arbitration',
+  ].join('|'),
+  'i'
+);
+const DECLINE_RE = /decline to (self|answer|identify|state)|(don.?t|do not) (wish|want) to (answer|disclose|identify)|prefer not to/i;
+
+/**
+ * Questions only the user should settle: consent, signatures, attestations and self-identification.
+ * Even when the chat AI may fill without asking, its answers to these wait for the user.
+ */
+export function needsOwner(f: Pick<FieldIR, 'label' | 'options'>): boolean {
+  return OWNER_RE.test(cleanText(f.label, 1000)) || Boolean(f.options?.some((o) => DECLINE_RE.test(o)));
+}
+
+export function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Case-insensitive whole-word containment ("no" is in "no, thanks" but not in "not sure"). */
+export function containsWord(hay: string, needle: string): boolean {
+  if (!needle) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(needle)}($|[^\\p{L}\\p{N}])`, 'iu').test(hay);
+}
+
+const US_STATES = new Map(
+  (
+    'AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,' +
+    'FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,' +
+    'LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,' +
+    'NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,' +
+    'OK Oklahoma,OR Oregon,PA Pennsylvania,PR Puerto Rico,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,' +
+    'UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming'
+  )
+    .split(',')
+    .map((s) => [s.slice(0, 2), s.slice(3)] as const)
+);
+
+/**
+ * Option matching precedence:
+ * 1. Exact case-insensitive normalized match
+ * 2. Unique word-bounded prefix match ("No" matches "No, thanks", never "Not applicable")
+ * 3. Unique whole-word match
+ * Ambiguous or missing matches return an error listing candidate options.
+ */
+export function pickOptionMatch(
+  candidates: string[],
+  want: string
+): { index: number } | { error: string } {
+  const normOpts = candidates.map((c) => norm(c));
+  const w = norm(want);
+  const wLow = w.toLowerCase();
+  if (!wLow) return { error: `No option matches "${want}"` };
+
+  const exactIdx = normOpts.findIndex((o) => o.toLowerCase() === wLow);
+  if (exactIdx >= 0) return { index: exactIdx };
+
+  const prefixRe = new RegExp(`^${escapeRe(w)}(?=$|[^\\p{L}\\p{N}])`, 'iu');
+  const prefixHits: number[] = [];
+  for (let i = 0; i < normOpts.length; i++) {
+    if (normOpts[i] && prefixRe.test(normOpts[i]!)) prefixHits.push(i);
+  }
+  if (prefixHits.length === 1) return { index: prefixHits[0]! };
+  if (prefixHits.length > 1) {
+    const cands = prefixHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
+    return { error: `Ambiguous option for "${want}": ${cands}` };
+  }
+
+  const wordHits: number[] = [];
+  for (let i = 0; i < normOpts.length; i++) {
+    if (normOpts[i] && containsWord(normOpts[i]!, w)) wordHits.push(i);
+  }
+  if (wordHits.length === 1) return { index: wordHits[0]! };
+  if (wordHits.length > 1) {
+    const cands = wordHits.map((i) => normOpts[i]).slice(0, 6).join(' | ');
+    return { error: `Ambiguous option for "${want}": ${cands}` };
+  }
+
+  // "Hoboken, NJ" and "Hoboken, New Jersey, United States" are the same place.
+  const place = /^(.+),\s*([A-Z]{2})$/.exec(w);
+  const state = place && US_STATES.get(place[2]!);
+  if (state) {
+    const long = pickOptionMatch(candidates, `${place[1]}, ${state}`);
+    if ('index' in long || long.error.startsWith('Ambiguous')) return long;
+  }
+
+  const preview = normOpts.filter(Boolean).slice(0, 8).join(' | ');
+  return {
+    error: preview ? `No option matches "${want}" (options: ${preview})` : `No option matches "${want}"`,
+  };
+}
+
+/** Words that tell people what to do in a box, not what it asks. */
+export const HINT_ONLY_RE = /^\W*((please )?(type|enter|write|add|start typing|search|select|choose|pick)\b.{0,30}|your (answer|response)|\.*)$/i;
+
+/**
+ * What the words around a question add to the question itself: its own title, its choices and "required" marks taken
+ * out. Empty when nothing worth reading is left.
+ */
+export function contextBeyond(prompt: string, title: string, options: string[] = []): string {
+  const flat = (s: string) => norm(s.replace(/[*✱]/g, ' '));
+  let ctx = flat(prompt);
+  const q = flat(title);
+  if (q) ctx = ctx.split(q).join(' ');
+  // The prompt is cut off at some length: its end can be the first part of a long question.
+  for (let n = Math.min(ctx.length, q.length); n >= 20; n--) {
+    if (ctx.endsWith(q.slice(0, n))) {
+      ctx = ctx.slice(0, -n);
+      break;
+    }
+  }
+  for (const o of [...options].map(flat).sort((a, b) => b.length - a.length)) {
+    if (o && (ctx.endsWith(o) || o.length > 12)) ctx = ctx.split(o).join(' ');
+  }
+  ctx = norm(ctx);
+  return ctx.replace(/[^\p{L}\p{N}]/gu, '').length >= 6 && !HINT_ONLY_RE.test(ctx) ? ctx : '';
+}
+
+/** A list of the world's countries: no need to send it to the chat AI, or to see all of it. */
+export const isCountryList = (options: string[]): boolean =>
+  options.length > 60 && ['albania', 'canada', 'france'].every((c) => options.some((o) => norm(o).toLowerCase() === c));

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Robot Test Intern - Acme</title>
+  <style>
+    .q { margin: 12px; width: 420px } .drop { display: block; border: 1px dashed #888; padding: 10px; height: 20px }
+    .drop input { position: absolute; width: 0; height: 0; opacity: 0 }
+  </style>
+</head>
+<body>
+  <!-- An upload field that sends the file at once, empties itself, and then fills the form from the resume, wrongly. -->
+  <div role="dialog" class="cc-window cc-banner" style="position: fixed; bottom: 0; right: 0; z-index: 9999">
+    <h2>Privacy Notice</h2><p>This website uses cookies.</p><label><input type="checkbox"> Performance</label> <button type="button">Accept and continue</button>
+  </div>
+  <h1>Robot Test Intern</h1>
+  <p>Build and break robots with the Acme test team.</p>
+  <form id="f">
+    <div class="q"><label class="drop">Autofill from resume <input type="file" id="helper"></label></div>
+    <div class="q"><label class="drop"><span id="cv-l">Resume/CV *</span> <input type="file" id="cv" accept=".pdf,.doc,.docx"></label></div>
+    <div class="q"><label class="drop">Cover letter <input type="file" id="cl"></label></div>
+    <div class="q"><label for="name">Full name</label><input id="name"></div>
+    <div class="q"><label for="email">Email</label><input id="email"></div>
+    <div class="q"><label><div>Current location</div><div><input id="loc" class="location-input" name="location"><input type="hidden" id="loc-picked">
+      <div class="dropdown-container" style="display:none"><div class="dropdown-results"></div><div class="dropdown-loading" style="display:none">Loading</div></div></div></label></div>
+    <div class="q"><label for="org">Current robot club</label><input id="org"></div>
+    <div class="q"><label for="why">What about robots excites you?</label><textarea id="why"></textarea></div>
+    <div class="q"><label for="team">Robot team size</label><input id="team"></div>
+    <div class="q"><label for="gen">Veteran status</label><select id="gen"><option value="">Select</option><option>Not a veteran</option><option>Veteran</option><option>Decline to self-identify</option></select></div>
+    <div class="q"><label><input type="checkbox" id="cert"> I certify that my answers are true</label></div>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    window.__uploads = [];
+    window.__submitted = 0;
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+    // A city box that searches on a key press, answers slowly, and empties itself when left without a pick.
+    const loc = document.getElementById('loc'), box = document.querySelector('.dropdown-container'), list = document.querySelector('.dropdown-results');
+    let t = 0;
+    loc.addEventListener('input', () => (box.style.display = 'block'));
+    loc.addEventListener('keydown', () => {
+      clearTimeout(t);
+      box.lastElementChild.style.display = 'block';
+      t = setTimeout(() => {
+        box.lastElementChild.style.display = 'none';
+        list.replaceChildren(...['Hoboken, Georgia, United States', 'Hoboken, New Jersey, United States'].map((c) => {
+          const d = document.createElement('div');
+          d.textContent = c;
+          d.addEventListener('mousedown', () => { loc.value = c; document.getElementById('loc-picked').value = c; box.style.display = 'none'; list.replaceChildren(); });
+          return d;
+        }));
+      }, 1200);
+    });
+    loc.addEventListener('blur', () => { if (box.style.display !== 'none') { loc.value = ''; box.style.display = 'none'; list.replaceChildren(); } });
+    for (const id of ['helper', 'cv', 'cl']) {
+      document.getElementById(id).addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        window.__uploads.push([id, file.name, file.type, await file.text()]);
+        e.target.value = '';
+        if (id !== 'cv') return;
+        document.getElementById('cv-l').textContent = file.name;
+        setTimeout(() => {
+          document.getElementById('name').value = 'Ada Resume Lovelace';
+          document.getElementById('org').value = 'Student Rocket Team';
+        }, 700);
+      });
+    }
+  </script>
+</body>
+</html>

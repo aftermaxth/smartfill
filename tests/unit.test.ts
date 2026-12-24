@@ -15,12 +15,14 @@ import {
   looksLikeFinalHeading,
   looksLikeLastStep,
   isRealDate,
+  contextBeyond, isResumeField,
+  needsOwner,
   norm,
   signatureOf,
   tokenize,
   valuesEquivalent,
 } from '../smartfill/src/shared.ts';
-import { containsWord, pickOptionMatch } from '../smartfill/src/drivers.ts';
+import { containsWord, pickOptionMatch } from '../smartfill/src/shared.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields } from '../smartfill/src/profile.ts';
 import type { Config, FieldIR, SiteMemoryMap } from '../smartfill/src/types.ts';
 
@@ -613,4 +615,78 @@ test('remapFieldIds follows a question to its new id and never guesses (3.4.1)',
   assert.equal(more.size, 0);
   // Never across frames.
   assert.equal(remapFieldIds([f('0:sf_0', 'q')], [f('3:sf_0', 'q')]).size, 0);
+});
+
+test('isResumeField: the resume upload only, never a cover letter or an autofill helper', () => {
+  const f = (label: string, prompt = '', extra = {}) => isResumeField({ kind: 'file', protected: false, label, prompt, ...extra });
+  for (const l of ['Resume/CV *', 'Resume', 'Upload your résumé', 'CV', 'ATTACH RESUME/CV']) assert.equal(f(l), true, l);
+  for (const l of ['Cover letter', 'Autofill from resume', 'Transcript', 'Resume or portfolio', 'Additional resume', 'CVS receipt', 'Parse my resume']) {
+    assert.equal(f(l), false, l);
+  }
+  assert.equal(f('Attach', 'Resume/CV'), true, 'a bare Attach button takes its meaning from the words around it');
+  assert.equal(f('Attach', 'Cover letter'), false);
+  assert.equal(f('Photo', 'Resume/CV'), false, 'a field with its own name is not the resume');
+  assert.equal(f('Resume', '', { kind: 'input' }), false);
+  assert.equal(f('Resume', '', { protected: true }), false);
+});
+
+test('needsOwner: consent, signatures and self-identification wait for the user', () => {
+  const q = (label: string, options?: string[]) => needsOwner({ label, options });
+  for (const l of [
+    'I certify that my answers are true', 'Electronic signature', 'I agree to the terms', 'Do you consent to a background check?', 'Gender',
+    'Race', 'Are you a protected veteran?', 'Disability status', 'What are your pronouns?', 'May we send you text messages?', 'Privacy Policy',
+    'Have you ever been convicted of a felony?', 'Do you have a non-compete agreement?',
+  ]) assert.equal(q(l), true, l);
+  assert.equal(q('Which describes you?', ['A', 'I decline to self-identify']), true);
+  for (const l of [
+    'What about our mission excites you?', 'List your certifications', 'Expected graduation', 'Which semester?', 'Current company', 'Are you authorized to work in the US?',
+    'Describe a design you are proud of', 'How did you hear about us?', 'GPA', 'Tell us about a trace analysis you ran',
+  ]) assert.equal(q(l), false, l);
+});
+
+test('pickOptionMatch: a state by its code or its name is the same place', () => {
+  const opts = ['Hoboken, Georgia, United States', 'Hoboken, New Jersey, United States'];
+  assert.deepEqual(pickOptionMatch(opts, 'Hoboken, NJ'), { index: 1 });
+  assert.deepEqual(pickOptionMatch(['Hoboken, NJ, USA'], 'Hoboken, NJ'), { index: 0 });
+  assert.ok('error' in pickOptionMatch(opts, 'Hoboken, NY'));
+});
+
+test('contextBeyond: only what the surrounding words add to the question', () => {
+  assert.equal(contextBeyond('Which location are you applying for? ✱', 'Which location are you applying for?'), '');
+  assert.equal(contextBeyond('Have you interned? ✱ Yes', 'Have you interned?', ['Yes', 'No']), '');
+  assert.equal(contextBeyond('Values Pick one and tell us how you lived it.', 'Values'), 'Pick one and tell us how you lived it.');
+  assert.equal(contextBeyond('EXPORT COMPLIANCE The person hired will have access to', 'The person hired will have access to information'), 'EXPORT COMPLIANCE');
+  assert.equal(contextBeyond('Beam A is 3 m long. Yes', 'What is the load?', ['Yes', 'No']), 'Beam A is 3 m long.');
+});
+
+test('My info answers only what a question really asks (real Lever and Ashby wordings)', () => {
+  const cfg = effectiveConfig({
+    vars: {}, rules: [], answers: [],
+    profile: {
+      firstName: 'Jordan', lastName: 'Vance', city: 'Portland, OR', country: 'United States', website: 'https://jordan-vance.example.test',
+      linkedin: 'https://linkedin.example.test/in/jv', sponsorship: 'No', workAuth: 'Yes', hearAbout: 'Company website',
+      school: 'Pacific Northwest Institute', degree: 'Bachelor of Engineering', gradYear: '2029',
+    },
+  } as never);
+  const plan = (label: string, options?: string[], kind = options ? 'choice' : 'input') =>
+    buildFillPlan([{ id: 'q', kind, label, prefix: '', suffix: '', prompt: '', options, value: '', required: false, protected: false, signature: 's' } as never], 'https://x.test', cfg, {})[0]?.value;
+  for (const [label, options] of [
+    ['Which location are you applying for?', ['Atlanta, GA', 'Los Angeles, CA']],
+    ['Which location are you applying for?', undefined],
+    ['Preferred work location', ['San Diego, CA', 'Seattle, WA']],
+    ['GitHub', undefined],
+    ['If yes, what type of sponsorship?', undefined],
+    ['When did you begin your current degree program? (MM/YYYY)', undefined],
+    ['When do you expect to complete your current degree program?', undefined],
+    ['Tell us about your two strongest technical accomplishments from school', undefined],
+    ['Student group membership at your university', undefined],
+    ['How did you hear about us?', ['LinkedIn', 'Friend']],
+  ] as [string, string[] | undefined][]) assert.equal(plan(label, options), undefined, `${label} is not My info's to answer`);
+  assert.equal(plan('Current location'), 'Portland, OR');
+  assert.equal(plan('What is your location?', ['Canada', 'United States'], 'select'), 'United States');
+  assert.equal(plan('What degree are you pursuing?', ['Associate', 'Bachelor’s', 'Master’s']), 'Bachelor’s');
+  assert.equal(plan('How did you hear about us?', ['Company Website', 'Friend']), 'Company website');
+  assert.equal(plan('Current school or university:'), 'Pacific Northwest Institute');
+  assert.equal(plan('Will you require visa sponsorship?', ['Yes', 'No']), 'No');
+  assert.equal(plan('Portfolio'), 'https://jordan-vance.example.test');
 });

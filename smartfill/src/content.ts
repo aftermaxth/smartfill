@@ -1,5 +1,5 @@
 import { applyDriver } from './drivers.ts';
-import { inspectDom, sensePage, type SenseResult } from './sense.ts';
+import { inspectDom, readSlowLists, sensePage, type SenseResult } from './sense.ts';
 import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep, remapFieldIds } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
@@ -50,7 +50,7 @@ function visiblePageText(max: number): string {
   }
   return parts.join('\n').slice(0, max);
 }
-import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
+import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './types.ts';
 
 (() => {
   const g = window as unknown as { __smartfillV2?: boolean };
@@ -134,6 +134,20 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     return snapshotOf(lastSense);
   }
 
+  let slowLists: Promise<boolean> | null = null;
+  async function scanWithLists(): Promise<ScanSnapshot> {
+    const first = doScan();
+    internalWriteDepth++;
+    try {
+      slowLists ??= readSlowLists(lastSense!.fields).finally(() => (slowLists = null));
+      return (await slowLists) ? doScan() : first;
+    } catch {
+      return first;
+    } finally {
+      internalWriteDepth--;
+    }
+  }
+
   async function doApply(req: ApplyRequest): Promise<{
     outcomes: FillOutcome[];
     snapshot: ScanSnapshot;
@@ -198,7 +212,7 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
         }
 
         const hasVal = Boolean(f.ir.value) && f.ir.kind !== 'choice';
-        if (hasVal && !req.overwrite) {
+        if (hasVal && !req.overwrite && !item.overwrite) {
           outcomes.push({
             id: f.ir.id,
             label: f.ir.label,
@@ -277,6 +291,47 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
       const bySig = remapFieldIds(left, fresh.fields.map((x) => x.ir).filter((x) => !claimed.has(x.id)));
       for (const [from, to] of bySig) renumbered[from] = to;
       return { outcomes, snapshot: snap, renumbered };
+    } finally {
+      internalWriteDepth--;
+      guardUntil = performance.now() + 2000;
+    }
+  }
+
+  /**
+   * Put the user's resume into an upload field, as if they had picked it. Attached when the field keeps the file,
+   * or when the page shows its name (many sites upload at once and empty the field again).
+   */
+  async function attachFile(fieldId: string, signature: string, file: ResumeFile): Promise<{ ok: boolean; reason?: string }> {
+    const hit = (lastSense ?? sensePage()).fields.find((f) => f.ir.id === fieldId && f.ir.signature === signature);
+    const el = hit?.el;
+    if (!hit || !(el instanceof HTMLInputElement) || el.type !== 'file' || !el.isConnected) return { ok: false, reason: 'the upload field changed' };
+    if (el.disabled) return { ok: false, reason: 'the upload field is turned off' };
+    const ext = (/\.[a-z0-9]+$/i.exec(file.name)?.[0] ?? '').toLowerCase();
+    const takes = el.accept.split(',').map((a) => a.trim().toLowerCase()).filter(Boolean);
+    const fits = (a: string) => (a.startsWith('.') ? a === ext : a.endsWith('/*') ? file.type.startsWith(a.slice(0, -1)) : a === file.type);
+    if (takes.length && !takes.includes('*/*') && !takes.some(fits)) return { ok: false, reason: `this site takes only ${takes.slice(0, 6).join(', ')}` };
+    const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], file.name, { type: file.type }));
+    const shown = () => (document.body?.innerText ?? '').includes(file.name);
+    const before = shown();
+    window.addEventListener('submit', blockSubmit, true);
+    internalWriteDepth++;
+    try {
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      const started = performance.now();
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 150));
+        const waited = performance.now() - started;
+        const kept = el.isConnected && Boolean(el.files?.length);
+        if ((!before && shown()) || (kept && waited > 1000)) {
+          setOutline(hit.anchor, '2px solid #2e9e5b');
+          return { ok: true };
+        }
+        if (waited > 6000) return { ok: false, reason: 'the site did not show the file' };
+      }
     } finally {
       internalWriteDepth--;
       guardUntil = performance.now() + 2000;
@@ -447,8 +502,8 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     // Only SmartFill's own panel / service worker may drive this script (never another tab's script).
     if (sender.id !== chrome.runtime.id || sender.tab || !msg?.type) return;
     if (msg.type === 'smartfill-scan') {
-      reply(doScan());
-      return false;
+      scanWithLists().then(reply);
+      return true;
     }
     if (msg.type === 'smartfill-inspect') {
       reply(inspectDom());
@@ -456,6 +511,12 @@ import type { ApplyRequest, FillOutcome, ScanSnapshot } from './types.ts';
     }
     if (msg.type === 'smartfill-apply') {
       doApply(msg.payload as ApplyRequest).then(reply);
+      return true;
+    }
+    if (msg.type === 'smartfill-attach') {
+      attachFile(msg.fieldId as string, msg.signature as string, msg.file as ResumeFile).then(reply, () =>
+        reply({ ok: false, reason: 'the site refused the file' })
+      );
       return true;
     }
     if (msg.type === 'smartfill-next') {

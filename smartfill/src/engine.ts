@@ -14,6 +14,7 @@ import type {
   FieldIR,
   FillOutcome,
   FillPlanItem,
+  ResumeFile,
   ScanSnapshot,
   SiteMemoryMap,
 } from './types.ts';
@@ -65,6 +66,9 @@ async function ensureInjected(tabId: number, frameIds: number[]): Promise<void> 
     .executeScript({ target: { tabId, frameIds }, files: ['content.js'] })
     .catch(() => {});
 }
+
+/** A long form with slow dropdowns takes a while; giving up early would start the same fill a second time. */
+const APPLY_TIMEOUT_MS = 30000;
 
 async function sendToFrame<T>(
   tabId: number,
@@ -137,6 +141,8 @@ type ApplyOpts = {
   dryRun: boolean;
   overrides?: Record<string, string>;
   extraItems?: FillPlanItem[];
+  /** Fields the site filled by itself: planned values replace what is there. */
+  replaceIds?: Set<string>;
 };
 
 type FrameApplyResult = {
@@ -173,7 +179,7 @@ export async function applyTab(
     const scan = await scanTab(opts.tabId);
     // Answers are keyed by field ids from some earlier scan. Without that scan there is no way
     // to tell which question each one was for, so they are not used.
-    const plain = { ...opts, overrides: undefined, extraItems: undefined };
+    const plain = { ...opts, overrides: undefined, extraItems: undefined, replaceIds: undefined };
     return { ...mergeResults(scan, await applyFrames(scan, config, memory, plain, false)), moved: new Map() };
   }
 
@@ -195,7 +201,8 @@ export async function applyTab(
     const to = moved.get(x.fieldId);
     return to === undefined ? [] : [{ ...x, fieldId: to }];
   });
-  const redo = await applyFrames(fresh, config, memory, { ...opts, overrides, extraItems }, false, new Set(staleIds));
+  const replaceIds = new Set([...(opts.replaceIds ?? [])].flatMap((id) => moved.get(id) ?? []));
+  const redo = await applyFrames(fresh, config, memory, { ...opts, overrides, extraItems, replaceIds }, false, new Set(staleIds));
   for (const fid of staleIds) first.delete(fid);
   for (const [fid, r] of redo) first.set(fid, r);
   return { ...mergeResults(fresh, first), moved: movedIds(base, first, moved, new Set(staleIds)) };
@@ -273,6 +280,7 @@ async function applyFrames(
           items.push({ ...extra, fieldId: f.id });
         }
       }
+      for (const i of items) if (opts.replaceIds?.has(`${frameId}:${i.fieldId}`)) i.overwrite = true;
       const req: ApplyRequest = {
         items,
         overwrite: opts.overwrite,
@@ -283,7 +291,7 @@ async function applyFrames(
         scan.tabId,
         frameId,
         { type: 'smartfill-apply', payload: req },
-        5000
+        APPLY_TIMEOUT_MS
       );
       // A reply that does not say how the page was renumbered: match by signature instead.
       if (res?.snapshot && !res.renumbered) res.renumbered = Object.fromEntries(remapFieldIds(fields, res.snapshot.fields));
@@ -331,6 +339,13 @@ export async function pageTextTab(tabId?: number): Promise<{ title: string; url:
   // The page may still be loading or the content script may be an older copy: inject and ask again.
   await ensureInjected(resolved, [0]);
   return (await ask()) ?? first;
+}
+
+/** Put the user's stored resume into one upload field. */
+export async function attachFileTab(tabId: number, field: FieldIR, file: ResumeFile): Promise<{ ok: boolean; reason?: string }> {
+  const rawId = field.id.slice(field.id.indexOf(':') + 1);
+  const msg = { type: 'smartfill-attach', fieldId: rawId, signature: field.signature, file };
+  return (await sendToFrame<{ ok: boolean; reason?: string }>(tabId, field.frameId ?? 0, msg, 8000)) ?? { ok: false, reason: 'the page did not answer' };
 }
 
 /** Press the form's Next / Continue button (never a final Submit). Top frame first, then frames. */

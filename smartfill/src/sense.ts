@@ -1,4 +1,4 @@
-import { cleanText, ctaRole, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { HINT_ONLY_RE, cleanText, ctaRole, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -197,6 +197,53 @@ function singleQuestionHeading(anchor: Element, ownEls: Element[]): string {
   return '';
 }
 
+/** What a choice says: its own <label> (around it or by for=), else its aria-label, text or value. */
+export function optionLabel(m: Element): string {
+  const root = m.getRootNode() as Document | ShadowRoot;
+  const own = m.closest('label') ?? (m.id ? root.querySelector?.(`label[for="${CSS.escape(m.id)}"]`) : null);
+  return norm(own?.textContent) || norm(m.getAttribute('aria-label')) || norm(m.textContent) || norm((m as HTMLInputElement).value);
+}
+
+const TITLE_SEL =
+  'label, legend, h1, h2, h3, h4, h5, h6, .t, [class*="label"], [class*="title"], [class*="heading"], [class*="question"], [class*="text"]';
+
+/**
+ * The question written above a field or a group of choices, in a box that holds nothing else to answer. Lever and
+ * Ashby write it as a plain block or as a <label> tied to nothing, so only its place says what it belongs to.
+ */
+function titleAbove(ownEls: Element[]): string {
+  const first = ownEls[0]!;
+  const isOwn = (c: Element) => ownEls.some((o) => o === c || o.contains(c) || c.contains(o));
+  let cur: Element | null = first;
+  while (cur && !ownEls.every((o) => cur!.contains(o))) cur = cur.parentElement;
+  if (cur === first && !cur.matches('fieldset, [role="radiogroup"], [role="group"]')) cur = cur.parentElement;
+  for (let i = 0; i < 5 && cur && !cur.matches('form, section, article, main, body, html, [role="dialog"]'); i++, cur = cur.parentElement) {
+    if ([...cur.querySelectorAll(QUESTION_CONTROL_SEL)].some((c) => !isOwn(c))) break;
+    const title = [...cur.querySelectorAll(TITLE_SEL)].find(
+      (h) =>
+        !h.contains(first) &&
+        Boolean(h.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !ownEls.some((o) => o.id && (h as HTMLLabelElement).htmlFor === o.id) &&
+        !h.closest('button, a, [role="option"]') &&
+        isBoxVisible(h) &&
+        norm(h.textContent)
+    );
+    if (title) return norm(title.textContent);
+  }
+  return '';
+}
+
+/** The nearest heading before a field, for a question that only says "Select one" under it. */
+function headingBefore(el: Element): string {
+  for (let cur: Element | null = el, i = 0; cur && i < 8 && !cur.matches('form, main, body, html'); cur = cur.parentElement, i++) {
+    for (let sib = cur.previousElementSibling; sib; sib = sib.previousElementSibling) {
+      if (sib.matches('h1, h2, h3, h4, h5, h6') && isBoxVisible(sib) && norm(sib.textContent)) return norm(sib.textContent);
+      if (sib.matches(QUESTION_CONTROL_SEL) || sib.querySelector(QUESTION_CONTROL_SEL)) return '';
+    }
+  }
+  return '';
+}
+
 export interface SensedField {
   ir: FieldIR;
   el: Element;       // primary driver target (wrapper for math/radiogroup)
@@ -271,15 +318,17 @@ export function isBoxVisible(el: Element): boolean {
 function labelParts(el: Element, skipOwnLabel = false): { human: string[]; machine: string[] } {
   const bits: string[] = [];
   const root = el.getRootNode() as Document | ShadowRoot;
+  // A <label> around its field also holds the field's options, buttons and hidden messages: keep the words only.
+  const words = (l: Element) => (l.contains(el) && cleanNodeText(l, el, 600)) || (l as HTMLElement).innerText || l.textContent || '';
   if (!skipOwnLabel && el.id && 'querySelector' in root) {
     const lbl =
       root.querySelector(`label[for="${CSS.escape(el.id)}"]`) ??
       // A light-DOM <label slot=...> shown through the shadow root's <slot>.
       (root instanceof ShadowRoot ? root.host.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
-    if (lbl) bits.push((lbl as HTMLElement).innerText || lbl.textContent || '');
+    if (lbl) bits.push(words(lbl));
   }
   const wrap = skipOwnLabel ? null : el.closest('label');
-  if (wrap) bits.push(wrap.innerText || wrap.textContent || '');
+  if (wrap) bits.push(words(wrap));
   const lb = el.getAttribute('aria-labelledby');
   if (lb && 'getElementById' in root) {
     for (const id of lb.split(/\s+/)) {
@@ -550,7 +599,7 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
       );
       if (!checked.length) return '';
       const labels = checked
-        .map((m) => norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent))
+        .map(optionLabel)
         .filter(Boolean);
       return isCheckboxGroup ? labels.join(', ') : labels[0] ?? '';
     }
@@ -803,6 +852,65 @@ function probeComboOptions(
   return options.length ? { options, optionsComplete } : {};
 }
 
+/** When the user last pressed a key or clicked on this page: script-made events are not trusted ones. */
+let lastUserInputAt = -Infinity;
+for (const t of ['keydown', 'pointerdown'] as const) {
+  globalThis.document?.addEventListener(t, (e) => { if (e.isTrusted) lastUserInputAt = performance.now(); }, { capture: true, passive: true });
+}
+
+/** How often a list was looked for: a page still starting up answers nothing the first time. */
+const slowListTries = new WeakMap<Element, { n: number; at: number }>();
+const SLOW_LIST_TRIES = 3;
+/** Lists that usually show a few suggestions first and find the rest as you type. */
+const SEARCHED_LIST_RE = /\b(city|town|location|address|school|university|college|major|field of study|company|employer)\b/i;
+
+/**
+ * Some pages draw a dropdown's list a moment after it opens (React), too late for the look during a scan. Open each
+ * list that showed nothing once more and wait for it, so its choices are known before anything is filled. A few times
+ * per dropdown at most, and never while the user is in a field. Returns true when a list was found: scan again.
+ */
+export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
+  let found = false;
+  for (const f of fields) {
+    if (f.ir.kind !== 'combo' || f.ir.options?.length || f.ir.value || f.ir.protected) continue;
+    const tried = slowListTries.get(f.el);
+    if (tried && (tried.n >= SLOW_LIST_TRIES || performance.now() - tried.at < 1000)) continue;
+    // Closing a list can hand the focus back to its box a moment later: that is this script's doing, not the user's.
+    const active = document.activeElement;
+    const ours = Boolean(active && fields.some((x) => x.ir.kind === 'combo' && (x.el === active || x.el.contains(active)) && (comboOptionCache.get(x.el)?.at ?? -Infinity) > lastUserInputAt));
+    if (!f.el.isConnected || (active && active !== document.body && !ours)) return found;
+    slowListTries.set(f.el, { n: (tried?.n ?? 0) + 1, at: performance.now() });
+    const input = (f.el.matches('input') ? f.el : f.el.querySelector('input')) as HTMLInputElement | null;
+    const target = (input ?? f.el) as HTMLElement;
+    const opener = (f.el.closest('.select__control') ?? f.el) as HTMLElement;
+    const before = new Set(queryAllDeep(COMBO_OPTION_SEL).filter(isBoxVisible));
+    const shown = () => queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !before.has(o));
+    const wait = async (ms: number, done: () => boolean) => {
+      for (const end = performance.now() + ms; performance.now() < end && !done(); ) await new Promise((r) => setTimeout(r, 15));
+      return done();
+    };
+    const key = (k: string) => {
+      for (const t of ['keydown', 'keyup'] as const) target.dispatchEvent(new KeyboardEvent(t, { key: k, code: k, bubbles: true, cancelable: true }));
+    };
+    target.focus?.({ preventScroll: true });
+    key('ArrowDown');
+    if (!(await wait(120, () => shown().length > 0))) {
+      opener.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      if (!sendsForm(opener)) opener.click?.();
+      await wait(180, () => shown().length > 0);
+    }
+    const all = extractUniqueOptionTexts(shown());
+    key('Escape');
+    await wait(120, () => !shown().length);
+    target.blur?.();
+    if (!all.length) continue;
+    found = true;
+    const partial = all.length > MAX_OPTIONS || SEARCHED_LIST_RE.test(f.ir.label);
+    comboOptionCache.set(f.el, { options: all.slice(0, MAX_OPTIONS), ...(partial ? { optionsComplete: false } : {}), at: performance.now() });
+  }
+  return found;
+}
+
 export function sensePage(scopeRoot?: Element): SenseResult {
   controlCounts = new Map();
   concealedCache = new WeakMap();
@@ -865,6 +973,19 @@ function isTypedBox(el: Element): boolean {
   return false;
 }
 
+const COOKIE_RE = /cookie|gdpr|onetrust|consent-?(banner|manager)|\bcc-(window|banner)\b/i;
+
+/**
+ * A dialog that is not in the way of the form: a cookie notice (Lever and Ashby show one as role="dialog"), or a
+ * box beside the page with nothing to fill in. Treating it as "the" dialog would hide every question behind it.
+ */
+function besideTheForm(d: Element, controls: Element[]): boolean {
+  const inside = controls.filter((c) => composedContains(d, c));
+  if (COOKIE_RE.test(`${d.id} ${d.className} ${norm(d.textContent).slice(0, 300)}`)) return !inside.some(isTypedBox);
+  const blocks = d.getAttribute('aria-modal') === 'true' || d.matches(':modal');
+  return !blocks && !inside.length;
+}
+
 function sensePageInner(scopeRoot?: Element): SenseResult {
   // Single pass over document (+ open shadow roots) to find active modal, controls, and CTAs
   let modal: Element | null = null;
@@ -882,6 +1003,12 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
   });
   for (const d of allDialogs) {
     if (!isBoxVisible(d)) continue;
+    if (besideTheForm(d, rawNodes)) {
+      // Its "Accept" or "Continue" is not the form's way forward, and its cookie boxes are not the form's questions.
+      rawNodes = rawNodes.filter((n) => !composedContains(d, n));
+      rawButtons = rawButtons.filter((b) => !composedContains(d, b));
+      continue;
+    }
     const z = Number.parseInt(getComputedStyle(d).zIndex, 10);
     const rank = Number.isFinite(z) ? z : 0;
     if (rank >= modalZ) {
@@ -999,7 +1126,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       if (!isBoxVisible(el)) continue;
       const radios = [...el.querySelectorAll('[role="radio"], input[type="radio"]')];
       radios.forEach((r) => claimed.add(r));
-      const options = radios.map((r) => norm(r.textContent || r.getAttribute('aria-label') || (r as HTMLInputElement).value));
+      const options = radios.map((r) => norm(r.textContent) || optionLabel(r));
       pending.push({ el, anchor: el, kind: 'choice', rect: el.getBoundingClientRect(), groupEls: radios, options });
       continue;
     }
@@ -1022,7 +1149,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
           )
         : [el];
       groupEls.forEach((r) => claimed.add(r));
-      const options = groupEls.map((r) => norm(r.closest('label')?.textContent || (r as HTMLInputElement).value));
+      const options = groupEls.map(optionLabel);
       pending.push({ el, anchor: el, kind: 'choice', rect: el.getBoundingClientRect(), groupEls, options });
       continue;
     }
@@ -1032,9 +1159,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       const cbGroup = findCheckboxGroup(el);
       if (cbGroup) {
         cbGroup.members.forEach((m) => claimed.add(m));
-        const options = cbGroup.members.map((m) =>
-          norm(m.closest('label')?.textContent || m.getAttribute('aria-label') || (m as HTMLInputElement).value || m.textContent)
-        );
+        const options = cbGroup.members.map(optionLabel);
         pending.push({
           el: cbGroup.members[0]!,
           anchor: cbGroup.container,
@@ -1121,6 +1246,12 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
           : secHead
         : rawPrompt;
     let human = parts.human;
+    // "X = [box] ohm" already says what goes in the box: the words beside it win over a heading above.
+    if (human.every((x) => HINT_ONLY_RE.test(x)) && (human.length || isGroup || !prefix)) {
+      const above = titleAbove(groupEls?.length ? groupEls : [el]);
+      const head = HINT_ONLY_RE.test(above) ? headingBefore(groupEls?.[0] ?? el) : '';
+      if (head || above) human = [head || above];
+    }
     if (!human.length) {
       const heading = singleQuestionHeading(anchor, [el, anchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);
       if (heading) human = [heading];
@@ -1128,7 +1259,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     if (!human.length) {
       // No real label (floating labels, bare inputs): use the words drawn next to it,
       // then the question text around it, before falling back to name/id.
-      const near = norm(`${prefix} ${suffix}`) || (prompt.length <= 600 ? prompt : '');
+      const inside = kind === 'file' ? cleanNodeText(anchor, el, 121).slice(0, 120) : '';
+      const near = inside || norm(`${prefix} ${suffix}`) || (prompt.length <= 600 ? prompt : '');
       if (near) human = [near];
     }
     const label = [...human, ...parts.machine].join(' | ') || `${kind}_${idx + 1}`;

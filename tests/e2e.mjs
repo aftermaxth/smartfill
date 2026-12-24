@@ -9,7 +9,21 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 // Its own port, so a SmartFill link already running for a real chat (on 47321) doesn't get in the way.
-const LINK_PORT = Number(process.env.SMARTFILL_TEST_LINK_PORT || 47398);
+// The suite runs in parts, side by side: each has its own browser and link port. One part: node tests/e2e.mjs link
+const PARTS = {
+  // No chat link in these two: a port Chrome never connects to.
+  pages: 9,
+  pages2: 9,
+  link: Number(process.env.SMARTFILL_TEST_LINK_PORT || 47398),
+  auto: 47397,
+  next: 47399,
+};
+const PART = process.argv[2];
+const T0 = Date.now();
+/** A passed test, with how far into its part it ended: shows which one is slow. */
+const pass = (what) => console.log(`[PASS] ${what} (${Math.round((Date.now() - T0) / 1000)}s)`);
+const LINK_PORT = PARTS[PART];
+if (Object.values(PARTS).includes(47321)) throw new Error('47321 is the real chat link port: pick another');
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const EXT_DIR = resolve(ROOT, 'smartfill');
 const FIX_DIR = resolve(ROOT, 'tests/fixtures');
@@ -108,6 +122,35 @@ function startServers() {
   });
 }
 
+/** The chat link as Claude runs it, with calls to its tools. */
+function startLink(extId) {
+  const link = spawn(process.execPath, [resolve('chat-link/smartfill-link.mjs')], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    // The test loads SmartFill unpacked, so its id differs from the store id the link pins by default.
+    env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT), SMARTFILL_EXTENSION_ID: extId },
+  });
+  const replies = new Map();
+  createInterface({ input: link.stdout }).on('line', (l) => {
+    const m = JSON.parse(l);
+    replies.get(m.id)?.(m);
+  });
+  let rpcId = 0;
+  const rpc = (method, params) =>
+    new Promise((res, rej) => {
+      const id = ++rpcId;
+      const t = setTimeout(() => rej(new Error(`MCP ${method} timed out`)), 90000);
+      replies.set(id, (m) => (clearTimeout(t), res(m)));
+      link.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    });
+  const call = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
+  const tool = async (name, args = {}) => {
+    const r = await call(name, args);
+    assert.ok(!r.isError, r.content[0].text);
+    return JSON.parse(r.content[r.content.length - 1].text);
+  };
+  return { link, rpc, call, tool };
+}
+
 async function run() {
   const { originA, originB, getLastAiPayload, close } = await startServers();
   const errors = [];
@@ -153,10 +196,15 @@ async function run() {
       await backToMain();
     };
 
+    // A first page: SmartFill does not look at the blank tab that tests with their own markup would start on.
+    await page.goto(`${originA}/job-application.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
+
+    if (PART === 'pages') {
     // === TEST 1: Torture SPA (React _valueTracker, Hostile revert, Portal Combo, Shadow DOM, Strict CE, Date, Protected) ===
     await page.goto(`${originA}/torture-spa.html`, { waitUntil: 'domcontentloaded' });
     await page.bringToFront();
-    await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
 
     const tortureCfg = {
       vars: { first: 'Ada', email: 'ada@example.com' },
@@ -226,7 +274,7 @@ async function run() {
     assert.equal(await page.locator('#pw').inputValue(), '');
     assert.equal(await page.locator('#cap').inputValue(), '');
     assert.equal(await page.evaluate(() => window.__submitted), 0);
-    console.log('[PASS] Test 1: Torture SPA (React tracker, hostile readback, async portal, strict CE, date, nested shadow, guards)');
+    pass('Test 1: Torture SPA (React tracker, hostile readback, async portal, strict CE, date, nested shadow, guards)');
 
     // === TEST 2: Math Widgets, Multi-Part MutationObserver Unlock, Modal Scoping & Site Memory ===
     await page.goto(`${originA}/math-multipart.html`, { waitUntil: 'domcontentloaded' });
@@ -307,7 +355,7 @@ async function run() {
       null,
       { timeout: 4000 }
     );
-    console.log('[PASS] Test 2: Math widgets, Part A->B MutationObserver auto-watch, Modal scoping');
+    pass('Test 2: Math widgets, Part A->B MutationObserver auto-watch, Modal scoping');
 
     // === TEST 3: Cross-Origin & Same-Origin Iframes + AI Resolver Security Boundary ===
     await page.goto(`${originA}/cross-frame-parent.html`, { waitUntil: 'networkidle' });
@@ -339,8 +387,11 @@ async function run() {
       () => document.querySelector('#host').shadowRoot.querySelector('#cross-email').value
     );
     assert.equal(crossEmailVal, 'grace@navy.mil');
-    console.log('[PASS] Test 3: Cross-origin + Same-origin iframes with nested Shadow DOM');
+    pass('Test 3: Cross-origin + Same-origin iframes with nested Shadow DOM');
 
+    }
+
+    if (PART === 'pages2') {
     // === TEST 4: Gemini Interactions API + General Input List + Protected-Field Zero-Leak Boundary ===
     await page.setContent(`
       <form>
@@ -412,7 +463,7 @@ async function run() {
     await panel.locator('#info-btn').click();
     await panel.locator('#ai-key').fill('');
     await panel.locator('#done-btn').click();
-    console.log('[PASS] Test 4: Gemini Free Tier lock + General Input List + zero-leak protected-field boundary');
+    pass('Test 4: Gemini Free Tier lock + General Input List + zero-leak protected-field boundary');
 
     // === TEST 5: Performance Stress (1200 nodes + 60 Shadow DOM fields) ===
     await page.goto(`${originA}/perf-stress.html`, { waitUntil: 'domcontentloaded' });
@@ -436,7 +487,7 @@ async function run() {
     const elapsedMs = tGo - t0;
     console.log(`[PERF] scan=${(tScan - t0).toFixed(0)}ms, apply=${(tGo - tScan).toFixed(0)}ms, total=${elapsedMs.toFixed(0)}ms`);
     assert.ok(elapsedMs < 1000, `Perf regression: took ${elapsedMs.toFixed(0)}ms`);
-    console.log(`[PASS] Test 5: Perf Stress (60 shadow fields + 1200 DOM nodes) in ${elapsedMs.toFixed(0)}ms`);
+    pass(`Test 5: Perf Stress (60 shadow fields + 1200 DOM nodes) in ${elapsedMs.toFixed(0)}ms`);
 
     // === TEST 7: Regressions (same-named radio groups in separate shadow roots, "No" vs "Not applicable", word-boundary protection) ===
     await page.setContent(`
@@ -486,8 +537,17 @@ async function run() {
       trace: document.getElementById('trace').value,
     }));
     assert.deepEqual(regress, { shifts: ['night', 'night'], reloc: 'no', trace: '0.25' });
-    console.log('[PASS] Test 7: Regressions (shadow radio groups, whole-word choice, submit-button choices, secret word boundaries)');
+    pass('Test 7: Regressions (shadow radio groups, whole-word choice, submit-button choices, secret word boundaries)');
 
+    // === TEST 6: Popup UI smoke check ===
+    const pop = await ctx.newPage();
+    pop.on('pageerror', (e) => errors.push(`popup:${e.message}`));
+    await pop.goto(`chrome-extension://${extId}/popup.html`);
+    await pop.waitForFunction(() => document.querySelectorAll('#go').length === 1);
+    pass('Test 6: Popup UI smoke check');
+    }
+
+    if (PART === 'link') {
     // === TEST 8: Job application journey (My info -> fill 3 steps -> answer -> remembered) ===
     await setPanelConfig({ vars: {}, rules: [] });
     await page.goto(`${originA}/job-application.html`, { waitUntil: 'domcontentloaded' });
@@ -564,34 +624,11 @@ async function run() {
     await page.locator('#next1').click();
     await fillStep(12);
     assert.equal(await page.locator('#why').inputValue(), 'Your robots are the most reliable.');
-    console.log('[PASS] Test 8: Job application journey (profile, 3 steps, hostile widgets, saved answer reuse)');
+    pass('Test 8: Job application journey (profile, 3 steps, hostile widgets, saved answer reuse)');
 
     // === TEST 9: Chat AI link (MCP server <-> side panel), as Claude would drive it ===
-    const link = spawn(process.execPath, [resolve('chat-link/smartfill-link.mjs')], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // The test loads SmartFill unpacked, so its id differs from the store id the link pins by default.
-      env: { ...process.env, SMARTFILL_LINK_PORT: String(LINK_PORT), SMARTFILL_EXTENSION_ID: extId },
-    });
+    const { link, rpc, call, tool } = startLink(extId);
     try {
-      const replies = new Map();
-      createInterface({ input: link.stdout }).on('line', (l) => {
-        const m = JSON.parse(l);
-        replies.get(m.id)?.(m);
-      });
-      let rpcId = 0;
-      const rpc = (method, params) =>
-        new Promise((res, rej) => {
-          const id = ++rpcId;
-          const t = setTimeout(() => rej(new Error(`MCP ${method} timed out`)), 90000);
-          replies.set(id, (m) => (clearTimeout(t), res(m)));
-          link.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-        });
-      const call = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
-      const tool = async (name, args = {}) => {
-        const r = await call(name, args);
-        assert.ok(!r.isError, r.content[0].text);
-        return JSON.parse(r.content[r.content.length - 1].text);
-      };
       const linkUrl = `http://127.0.0.1:${LINK_PORT}/link`;
 
       const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
@@ -968,6 +1005,128 @@ async function run() {
       assert.equal(await page.locator('#mv').inputValue(), 'Yes');
 
 
+      // Notes for later pages also need approval.
+      const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Save these notes', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      assert.equal((await ctxCall).status, 'saved');
+      await panel.locator('#info-btn').click();
+      assert.equal(await panel.locator('#chat-context').inputValue(), 'Ada builds reliable robots. Stress safety work.');
+      await panel.locator('#done-btn').click();
+
+      // Copy/paste route: a pasted reply is checked (exact ids only) and waits for approval too.
+      await page.setContent(`<form><label>Favorite robot <input id="fav"></label><label>Robot count <select id="cnt"><option value="">Pick</option><option>One</option><option>Two</option></select></label></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite robot'));
+      const favId = await panel.locator('.field-card', { hasText: 'Favorite robot' }).getAttribute('data-field-id');
+      const cntId = await panel.locator('.field-card', { hasText: 'Robot count' }).getAttribute('data-field-id');
+      const paste = (text) =>
+        panel.evaluate((t) => {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', t);
+          document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        }, text);
+      await paste('{"answers":[{"id":"Favorite robot","answer":"Curiosity"}]}');
+      assert.equal(await panel.locator('#review').isHidden(), true, 'title fallback is gone: ids only');
+      await paste(
+        'Sure!\n```json\n' +
+          JSON.stringify({ answers: [{ id: favId, answer: 'Curiosity' }, { id: cntId, answer: 'my email is ada@example.com' }] }) +
+          '\n```'
+      );
+      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer');
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('fav').value === 'Curiosity', null, { timeout: 8000 });
+      assert.equal(await page.locator('#cnt').inputValue(), '', 'a value outside the options is refused');
+      assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
+
+      // An answer SmartFill only planned from My info ("will fill") can be replaced, with approval.
+      await page.setContent(`<form><label for="pf">First name</label><input id="pf"><label for="pc">Favorite color</label><input id="pc"></form>`);
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite color'));
+      const planned = await tool('smartfill_read_application', { all: true });
+      const first = planned.questions.find((q) => q.question === 'First name');
+      assert.match(first.status, /^will fill from My info/);
+      const replace = tool('smartfill_fill_answers', { answers: [{ id: first.id, answer: 'Augusta' }], remember: false });
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      assert.equal((await replace).results[0].result, 'filled');
+      assert.equal(await page.locator('#pf').inputValue(), 'Augusta');
+
+      // Answers waiting for approval survive closing the panel; the next read says how they went.
+      const color = planned.questions.find((q) => q.question === 'Favorite color');
+      const orphan = call('smartfill_fill_answers', { answers: [{ id: color.id, answer: 'Teal' }], remember: false }).catch(() => null);
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
+      // The waiting answers are saved for the reopened panel a moment after they show.
+      await panel.evaluate(async () => {
+        for (let i = 0; i < 50; i++) {
+          if ((await chrome.storage.session.get('pendingReview')).pendingReview) return;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        throw new Error('the waiting answers were not saved');
+      });
+      await panel.close();
+      const panel2 = await ctx.newPage();
+      panel2.on('pageerror', (e) => errors.push(`panel2:${e.message}`));
+      await page.bringToFront();
+      await panel2.goto(`chrome-extension://${extId}/sidepanel.html`);
+      await page.bringToFront();
+      await panel2.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 15000 }).catch(async (e) => {
+        const why = await panel2.evaluate(async () => ({
+          status: document.querySelector('#status')?.textContent,
+          saved: (await chrome.storage.session.get('pendingReview')).pendingReview,
+          tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.active, t.url]),
+        }));
+        throw new Error(`the waiting answer did not come back: ${JSON.stringify(why)} (${e.message})`);
+      });
+      await panel2.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('pc').value === 'Teal', null, { timeout: 8000 });
+      const after = await tool('smartfill_read_application');
+      assert.deepEqual(after.approved_since_last_call, [{ id: color.id, result: 'filled' }]);
+      // The call the closed panel had taken fails within seconds (not after the 100 s tool timeout).
+      const orphaned = await Promise.race([orphan, new Promise((r) => setTimeout(() => r('still hanging'), 15000))]);
+      assert.match(orphaned?.content?.[0]?.text ?? String(orphaned), /closed or reloaded/, JSON.stringify(orphaned));
+
+      // My info still holds the sample person (Ada, example.com): fine on test pages, never used on a real site.
+      // Any address but SmartFill's practice hosts counts as a real site: serve the form on 127.0.0.2.
+      const realSite = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(readFileSync(resolve(FIX_DIR, 'job-application.html'), 'utf8'));
+      });
+      await new Promise((ok) => realSite.listen(0, '127.0.0.2', ok));
+      await page.goto(`http://127.0.0.2:${realSite.address().port}/job-application.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await panel2.locator('#scan').click();
+      await panel2.waitForFunction(() => document.querySelector('.sample-warn') !== null, null, { timeout: 10000 });
+      assert.equal(await panel2.locator('.field-card.ready').count(), 0, 'nothing is planned from sample data');
+      const real = await tool('smartfill_read_application');
+      assert.match(real.my_info_is_sample_data, /sample data/);
+      assert.equal(real.will_fill_from_my_info, undefined);
+      assert.ok(!(await panel2.locator('#page-meta').textContent()).includes('Filling as'));
+      realSite.close();
+
+      pass('Test 9: Chat AI link (pairing, origin/token checks, approval gate, secret-field rule, pasted reply)');
+    } finally {
+      link.kill();
+    }
+
+    }
+
+    if (PART === 'next' || PART === 'auto') {
+    // === TEST 10: Which button is "Next" (part next), and filling without asking (part auto) ===
+    const { link, call, tool } = startLink(extId);
+    try {
+      await panel.locator('#info-btn').click();
+      for (const [k, v] of Object.entries({ firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', city: 'Hoboken, NJ' })) await panel.locator(`#p-${k}`).fill(v);
+      await panel.locator('#done-btn').click();
+      await panel.waitForFunction(() => !document.querySelector('#pair-card').hidden, null, { timeout: 25000 });
+      const code = /(\d{4}-\d{4})/.exec((await call('smartfill_read_application')).content[0].text)[1];
+      await panel.locator('#pair-code').fill(code);
+      await panel.locator('#pair-btn').click();
+      await panel.waitForFunction(() => !document.querySelector('#link-led').hidden, null, { timeout: 10000 });
+
+      if (PART === 'next') {
       // Beta checks 1: real-world button wording. Each page gets one question so the panel scans it.
       let lastNext = null;
       const nextOn = async (html, marker) => {
@@ -1084,122 +1243,156 @@ async function run() {
       );
       assert.equal(swapped, 'pressed "Next"');
       assert.deepEqual(lastNext.questions.map((q) => q.question), ['Second step note']);
-      await page.evaluate(() => (window.__submitted = 0));
+      pass('Test 10a: Which button is "Next"');
+      }
 
-      // Notes for later pages also need approval.
-      const ctxCall = tool('smartfill_set_context', { text: 'Ada builds reliable robots. Stress safety work.' });
-      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Save these notes', null, { timeout: 10000 });
-      await panel.locator('#go').click();
-      assert.equal((await ctxCall).status, 'saved');
+      if (PART === 'auto') {
+      // === Filling without asking (off by default, only the user can turn it on) and the stored resume ===
+      const openForm = async () => {
+        await page.goto(`${originA}/resume-parser.html`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await panel.locator('#scan').click();
+        await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Robot team size'), null, { timeout: 10000 });
+      };
+      const idIn = (view, re) => view.questions.find((q) => re.test(q.question))?.id;
+      assert.equal(await panel.locator('#auto-chat').isChecked(), false, 'filling without asking is off by default');
+      await openForm();
+      let form = await tool('smartfill_read_application');
+      assert.ok(form.user_uploads.some((u) => /Resume/.test(u)), 'no resume saved: the user uploads it');
+      assert.ok(!form.questions.some((q) => /Performance|cookie/i.test(q.question)) && form.questions.length >= 5, `a cookie notice does not hide the form: ${JSON.stringify(form.questions)}`);
+      // Saving it in My info makes it part of what SmartFill fills.
       await panel.locator('#info-btn').click();
-      assert.equal(await panel.locator('#chat-context').inputValue(), 'Ada builds reliable robots. Stress safety work.');
+      await panel.locator('#resume-file').setInputFiles({ name: 'Ada_Lovelace_CV.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('ADA-RESUME-BYTES') });
+      await panel.waitForFunction(() => /Ada_Lovelace_CV/.test(document.querySelector('#resume-state').textContent));
+      await panel.locator('#auto-chat').check();
       await panel.locator('#done-btn').click();
 
-      // Copy/paste route: a pasted reply is checked (exact ids only) and waits for approval too.
-      await page.setContent(`<form><label>Favorite robot <input id="fav"></label><label>Robot count <select id="cnt"><option value="">Pick</option><option>One</option><option>Two</option></select></label></form>`);
-      await page.bringToFront();
-      await panel.locator('#scan').click();
-      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite robot'));
-      const favId = await panel.locator('.field-card', { hasText: 'Favorite robot' }).getAttribute('data-field-id');
-      const cntId = await panel.locator('.field-card', { hasText: 'Robot count' }).getAttribute('data-field-id');
-      const paste = (text) =>
-        panel.evaluate((t) => {
-          const dt = new DataTransfer();
-          dt.setData('text/plain', t);
-          document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-        }, text);
-      await paste('{"answers":[{"id":"Favorite robot","answer":"Curiosity"}]}');
-      assert.equal(await panel.locator('#review').isHidden(), true, 'title fallback is gone: ids only');
-      await paste(
-        'Sure!\n```json\n' +
-          JSON.stringify({ answers: [{ id: favId, answer: 'Curiosity' }, { id: cntId, answer: 'my email is ada@example.com' }] }) +
-          '\n```'
+      form = await tool('smartfill_read_application');
+      assert.ok(!form.user_uploads.some((u) => /^Resume/.test(u)), JSON.stringify(form.user_uploads));
+      assert.ok(form.user_uploads.some((u) => /Cover letter/.test(u)), 'a cover letter is still the user\'s to upload');
+      assert.equal(await page.evaluate(() => window.__uploads.length), 0, 'reading fills nothing');
+      // What only the user can answer is named, not offered; an answer to it still waits for the user (below).
+      assert.deepEqual(form.left_for_the_user, ['Veteran status', 'I certify that my answers are true'], JSON.stringify(form));
+      assert.equal(idIn(form, /Veteran|certify/), undefined);
+      const whole = await tool('smartfill_read_application', { all: true });
+      const auto = await tool('smartfill_fill_answers', {
+        answers: [
+          { id: idIn(form, /excites you/), answer: 'I like building test rigs.' },
+          { id: idIn(form, /team size/), answer: '5' },
+          { id: idIn(whole, /Veteran/), answer: 'Not a veteran' },
+          { id: idIn(whole, /certify/), answer: 'true' },
+        ],
+      });
+      assert.equal(auto.your_answers_filled, 2, JSON.stringify(auto));
+      assert.equal(auto.problems, undefined, JSON.stringify(auto));
+      assert.equal(auto.submitted, false);
+      assert.deepEqual(
+        await page.evaluate(() => window.__uploads),
+        [['cv', 'Ada_Lovelace_CV.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'ADA-RESUME-BYTES']],
+        'the resume goes into the resume field only, once'
       );
-      await panel.waitForFunction(() => document.querySelector('#go')?.textContent === 'Fill this answer');
+      assert.equal(await page.locator('#why').inputValue(), 'I like building test rigs.');
+      assert.equal(await page.locator('#team').inputValue(), '5');
+      assert.equal(await page.locator('#name').inputValue(), 'Ada Lovelace', 'My info corrects the name the site read from the resume');
+      assert.deepEqual(
+        await page.evaluate(() => [loc.value, document.getElementById('loc-picked').value]),
+        ['Hoboken, New Jersey, United States', 'Hoboken, New Jersey, United States'],
+        'a slow city list without ARIA: the right suggestion is picked, not just typed'
+      );
+      // What the site guessed and My info does not cover is offered to the chat AI, without the value.
+      const club = auto.questions.find((q) => /robot club/.test(q.question));
+      assert.match(club?.status ?? '', /filled this from the resume/, JSON.stringify(auto));
+      assert.ok(!/Student Rocket Team|ada@example|Lovelace/i.test(JSON.stringify(auto)), `no values or contact details: ${JSON.stringify(auto)}`);
+      // Consent and self-identification wait for the user, whatever the setting.
+      assert.equal(await page.locator('#gen').inputValue(), '');
+      assert.equal(await page.locator('#cert').isChecked(), false);
+      assert.equal(auto.waiting_for_approval.length, 2, JSON.stringify(auto));
+      assert.match((await tool('smartfill_next_page')).result, /waiting for the user/);
+      // Replacing the site's guess needs no click, and leaves the waiting answers alone.
+      const club2 = await tool('smartfill_fill_answers', { answers: [{ id: club.id, answer: 'Acme Robot Club' }] });
+      assert.equal(club2.your_answers_filled, 1, JSON.stringify(club2));
+      assert.equal(await page.locator('#org').inputValue(), 'Acme Robot Club');
+      assert.equal(await page.locator('#gen').inputValue(), '');
+      assert.equal(await page.evaluate(() => window.__uploads.length), 1, 'never attached twice');
+      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 5000 });
       await panel.locator('#go').click();
-      await page.waitForFunction(() => document.getElementById('fav').value === 'Curiosity', null, { timeout: 8000 });
-      assert.equal(await page.locator('#cnt').inputValue(), '', 'a value outside the options is refused');
-      assert.equal(await page.evaluate(() => window.__submitted || 0), 0);
+      await page.waitForFunction(() => document.getElementById('gen').value === 'Not a veteran' && document.getElementById('cert').checked, null, { timeout: 8000 });
+      // Nothing the user has not read is remembered for later forms.
+      const kept = await panel.evaluate(async () => (await chrome.storage.local.get('cfg')).cfg.answers ?? []);
+      assert.ok(!kept.some((a) => /excites|team size|robot club/i.test(a.question)), JSON.stringify(kept));
+      assert.match((await tool('smartfill_next_page')).result, /^refused: This looks like the last page/);
 
-      // An answer SmartFill only planned from My info ("will fill") can be replaced, with approval.
-      await page.setContent(`<form><label for="pf">First name</label><input id="pf"><label for="pc">Favorite color</label><input id="pc"></form>`);
+      // Answers only go to the page they were written for: not after a reload or another posting, not to another tab.
+      const seen = await tool('smartfill_read_application', { all: true });
+      const whyId = idIn(seen, /excites you/);
+      await openForm();
+      const stale = await tool('smartfill_fill_answers', { answers: [{ id: whyId, answer: 'For another page' }] });
+      assert.match(stale.status, /^nothing filled: the page changed/, JSON.stringify(stale));
+      await tool('smartfill_read_application');
+      const other = await ctx.newPage();
+      await other.goto(`${originA}/resume-parser.html`, { waitUntil: 'domcontentloaded' });
+      await other.bringToFront();
+      await panel.locator('#scan').click();
+      await new Promise((r) => setTimeout(r, 800));
+      const wrongTab = await tool('smartfill_fill_answers', { answers: [{ id: whyId, answer: 'For another tab' }] });
+      assert.match(wrongTab.status, /^nothing filled: another tab/, JSON.stringify(wrongTab));
+      for (const p of [page, other]) {
+        assert.equal(await p.locator('#why').inputValue(), '');
+        assert.equal(await p.locator('#name').inputValue(), '', 'My info is not filled either');
+        assert.equal(await p.evaluate(() => window.__uploads.length + window.__submitted), 0);
+      }
+      await other.close();
+      // A question is called what the page calls it, not after its first choice, its placeholder or its list of options.
+      await page.goto(`${originA}/titles-above.html`, { waitUntil: 'domcontentloaded' });
       await page.bringToFront();
       await panel.locator('#scan').click();
-      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Favorite color'));
-      const planned = await tool('smartfill_read_application', { all: true });
-      const first = planned.questions.find((q) => q.question === 'First name');
-      assert.match(first.status, /^will fill from My info/);
-      const replace = tool('smartfill_fill_answers', { answers: [{ id: first.id, answer: 'Augusta' }], remember: false });
-      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
-      await panel.locator('#go').click();
-      assert.equal((await replace).results[0].result, 'filled');
-      assert.equal(await page.locator('#pf').inputValue(), 'Augusta');
-
-      // Answers waiting for approval survive closing the panel; the next read says how they went.
-      const color = planned.questions.find((q) => q.question === 'Favorite color');
-      const orphan = call('smartfill_fill_answers', { answers: [{ id: color.id, answer: 'Teal' }], remember: false }).catch(() => null);
-      await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 10000 });
-      // The waiting answers are saved for the reopened panel a moment after they show.
-      await panel.evaluate(async () => {
-        for (let i = 0; i < 50; i++) {
-          if ((await chrome.storage.session.get('pendingReview')).pendingReview) return;
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        throw new Error('the waiting answers were not saved');
+      await panel.waitForFunction(() => (document.querySelector('#fields')?.textContent || '').includes('Rocket clubs'), null, { timeout: 10000 });
+      const named = await tool('smartfill_read_application');
+      assert.deepEqual(
+        named.questions.map((q) => [q.question, (q.options ?? []).join('/'), q.context ?? '']),
+        [
+          ['Time zone', 'Eastern/Pacific', ''],
+          ['Nick Name', '', ''],
+          ['Have you flown a rocket?', 'Yes/No', ''],
+          ['How did you find us?', 'Fair/Friend', ''],
+          ['Which rocket size have you built?', 'Small/Large', ''],
+          ['Rocket clubs', 'Team A/Team B', ''],
+          ['Who told you about us?', 'Campus visit/Referral/Other', ''],
+        ],
+        JSON.stringify(named.questions)
+      );
+      const picked = await tool('smartfill_fill_answers', {
+        answers: [
+          { id: idIn(named, /rocket size/), answer: 'Large' },
+          { id: idIn(named, /Rocket clubs/), answer: 'Team A; Team B' },
+          { id: idIn(named, /find us/), answer: 'Friend' },
+          { id: idIn(named, /told you/), answer: 'Referral' },
+        ],
       });
-      await panel.close();
-      const panel2 = await ctx.newPage();
-      panel2.on('pageerror', (e) => errors.push(`panel2:${e.message}`));
+      assert.equal(picked.your_answers_filled, 4, JSON.stringify(picked));
+      assert.equal(await page.locator('#late').inputValue(), 'Referral');
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input:checked')].map((x) => x.id || x.value)), ['Friend', 'r-1', 'c-0', 'c-1']);
+      assert.equal(await page.evaluate(() => window.__submitted), 0);
+      // The switch and the resume are the user's: pasted rules cannot turn the switch on.
       await page.bringToFront();
-      await panel2.goto(`chrome-extension://${extId}/sidepanel.html`);
-      await page.bringToFront();
-      await panel2.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 15000 }).catch(async (e) => {
-        const why = await panel2.evaluate(async () => ({
-          status: document.querySelector('#status')?.textContent,
-          saved: (await chrome.storage.session.get('pendingReview')).pendingReview,
-          tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.active, t.url]),
-        }));
-        throw new Error(`the waiting answer did not come back: ${JSON.stringify(why)} (${e.message})`);
-      });
-      await panel2.locator('#go').click();
-      await page.waitForFunction(() => document.getElementById('pc').value === 'Teal', null, { timeout: 8000 });
-      const after = await tool('smartfill_read_application');
-      assert.deepEqual(after.approved_since_last_call, [{ id: color.id, result: 'filled' }]);
-      // The call the closed panel had taken fails within seconds (not after the 100 s tool timeout).
-      const orphaned = await Promise.race([orphan, new Promise((r) => setTimeout(() => r('still hanging'), 15000))]);
-      assert.match(orphaned?.content?.[0]?.text ?? String(orphaned), /closed or reloaded/, JSON.stringify(orphaned));
-
-      // My info still holds the sample person (Ada, example.com): fine on test pages, never used on a real site.
-      // Any address but SmartFill's practice hosts counts as a real site: serve the form on 127.0.0.2.
-      const realSite = http.createServer((req, res) => {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end(readFileSync(resolve(FIX_DIR, 'job-application.html'), 'utf8'));
-      });
-      await new Promise((ok) => realSite.listen(0, '127.0.0.2', ok));
-      await page.goto(`http://127.0.0.2:${realSite.address().port}/job-application.html`, { waitUntil: 'domcontentloaded' });
-      await page.bringToFront();
-      await panel2.locator('#scan').click();
-      await panel2.waitForFunction(() => document.querySelector('.sample-warn') !== null, null, { timeout: 10000 });
-      assert.equal(await panel2.locator('.field-card.ready').count(), 0, 'nothing is planned from sample data');
-      const real = await tool('smartfill_read_application');
-      assert.match(real.my_info_is_sample_data, /sample data/);
-      assert.equal(real.will_fill_from_my_info, undefined);
-      assert.ok(!(await panel2.locator('#page-meta').textContent()).includes('Filling as'));
-      realSite.close();
-      console.log('[PASS] Test 9: Chat AI link (pairing, origin/token checks, approval gate, secret-field rule, pasted reply)');
+      await panel.locator('#info-btn').click();
+      await panel.locator('#auto-chat').uncheck();
+      await panel.locator('#resume-del').click();
+      assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get('resume')).resume), undefined);
+      const rulesBefore = await panel.locator('#cfg').inputValue();
+      await panel.locator('#advanced').evaluate((d) => (d.open = true));
+      await panel.locator('#cfg').fill(JSON.stringify({ ...JSON.parse(rulesBefore), autoChat: true }));
+      await panel.locator('#save').click();
+      assert.equal(await panel.evaluate(async () => Boolean((await chrome.storage.local.get('cfg')).cfg.autoChat)), false);
+      pass('Test 10b: Filling without asking (opt-in, right page only, consent waits) and the stored resume');
+      }
     } finally {
       link.kill();
     }
-
-    // === TEST 6: Popup UI smoke check ===
-    const pop = await ctx.newPage();
-    pop.on('pageerror', (e) => errors.push(`popup:${e.message}`));
-    await pop.goto(`chrome-extension://${extId}/popup.html`);
-    await pop.waitForFunction(() => document.querySelectorAll('#go').length === 1);
-    console.log('[PASS] Test 6: Popup UI smoke check');
+    }
 
     assert.equal(errors.length, 0, `Uncaught errors: ${errors.join('; ')}`);
-    console.log('\nALL E2E ADVERSARIAL TESTS PASSED!');
+    pass(`part "${PART}"`);
   } catch (err) {
     try {
       const p = ctx.pages().find((x) => x.url().includes('sidepanel'));
@@ -1214,7 +1407,29 @@ async function run() {
   }
 }
 
-run().catch((err) => {
+/** Run every part at once, each in its own process, and show each one's output when it ends. */
+async function runAll() {
+  const codes = await Promise.all(
+    Object.keys(PARTS).map(
+      (part) =>
+        new Promise((done) => {
+          const started = Date.now();
+          const p = spawn(process.execPath, [fileURLToPath(import.meta.url), part], { stdio: ['ignore', 'pipe', 'pipe'] });
+          let out = '';
+          for (const st of [p.stdout, p.stderr]) st.on('data', (d) => (out += d));
+          p.on('close', (code) => {
+            console.log(`--- ${part}: ${code === 0 ? 'passed' : 'FAILED'} in ${Math.round((Date.now() - started) / 1000)}s\n${out.trim()}`);
+            done(code);
+          });
+        })
+    )
+  );
+  if (codes.some((c) => c !== 0)) process.exit(1);
+  console.log('\nALL E2E ADVERSARIAL TESTS PASSED!');
+}
+
+if (PART && !LINK_PORT) throw new Error(`No part "${PART}": use ${Object.keys(PARTS).join(', ')}`);
+(PART ? run() : runAll()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

@@ -1,5 +1,5 @@
 import { dialCodeForCountry } from './profile.ts';
-import { expandTemplate, memoryKey, norm, tokenize } from './shared.ts';
+import { expandTemplate, isCountryList, memoryKey, norm, pickOptionMatch, tokenize } from './shared.ts';
 import type {
   Config,
   FieldIR,
@@ -241,6 +241,12 @@ function adaptRuleValue(
     else if (country) value = country;
   }
 
+  // "What is your location?" with a list of countries.
+  if (rule.key === 'city' && field.options?.length && 'error' in pickOptionMatch(field.options, value)) {
+    const country = norm(profile?.country);
+    if (country && (isCountryList(field.options) || field.options.some((o) => norm(o).toLowerCase() === country.toLowerCase()))) value = country;
+  }
+
   if (rule.key === 'degree' && field.options?.length) {
     const low = value.trim().toLowerCase();
     const direct = field.options.some((o) => o.trim().toLowerCase() === low);
@@ -279,6 +285,25 @@ function adaptRuleValue(
   return value;
 }
 
+/** Follow-ups to another answer, and questions that want a piece of writing: never a line from My info. */
+const FOLLOW_UP_RE = /^\W*(optional\W+)?if (yes|no|so|other|you (selected|answered|chose|checked)|["“'‘])/i;
+const WRITING_RE =
+  /\b(tell us|describe|explain|elaborate|expand on|comments?|accomplishments?|achievements?|in your own words|why (do|did|are|would|should)|what (about|excites|interests|motivates|draws))\b/i;
+
+/** May this rule answer this question at all? My info only; the user's own rules and saved answers say what they mean. */
+function profileMayAnswer(rule: Rule, title: string): boolean {
+  if (!rule.key || rule.key === '__answer__' || rule.key === 'coverLetter') return true;
+  return !FOLLOW_UP_RE.test(title) && !WRITING_RE.test(title);
+}
+
+/** A value for a question with fixed choices must be one of them; otherwise the question is better left open. */
+function fitsOptions(field: FieldIR, rule: Rule, value: string): boolean {
+  const opts = (field.options ?? []).filter((o) => norm(o));
+  if (rule.key === '__answer__' || rule.type === 'date' || opts.length < 2 || field.optionsComplete === false) return true;
+  const fits = (v: string) => 'index' in pickOptionMatch(opts, v);
+  return fits(value) || (Boolean(field.multi) && value.split(/\s*[;,\n]\s*/).filter(Boolean).every(fits));
+}
+
 export function resolveField(
   field: FieldIR,
   origin: string,
@@ -304,6 +329,7 @@ export function resolveField(
   const haystack = norm(`${field.prefix} ${field.label} ${field.suffix}`);
   const fullHaystack = norm(`${haystack} ${field.prompt}`);
 
+  const title = norm(field.label.split(' | ')[0]);
   const isYesNoQuestion =
     Boolean(field.options?.length) &&
     field.options!.every((o) => /^(yes|no)\b/i.test(norm(o)));
@@ -318,11 +344,12 @@ export function resolveField(
         if (p < minPriority || p > maxPriority) continue;
         if (!cr.re || !unitOk(cr, unitHave)) continue;
         if (cr.excludeRe && cr.excludeRe.test(fullHaystack)) continue;
-        if (!cr.re.test(targetText)) continue;
+        if (!cr.re.test(targetText) || !profileMayAnswer(cr.rule, title)) continue;
         const expanded = expandTemplate(cr.rule.value, config.vars ?? {});
         if (!expanded) continue;
         const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
         if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(value))) continue;
+        if (!fitsOptions(field, cr.rule, value)) continue;
         return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf };
       }
     }
@@ -348,7 +375,7 @@ export function resolveField(
   let best: { rule: Rule; score: number } | null = null;
   for (const cr of compiled) {
     if (!unitOk(cr, unitHave)) continue;
-    if (cr.excludeRe && cr.excludeRe.test(fullHaystack)) continue;
+    if ((cr.excludeRe && cr.excludeRe.test(fullHaystack)) || !profileMayAnswer(cr.rule, title)) continue;
     const score =
       cr.rule.key === '__answer__'
         ? answerFuzzyScore(cr.rule.match, `${field.label} ${field.prefix} ${field.suffix}`)
@@ -358,6 +385,7 @@ export function resolveField(
     if (!expanded) continue;
     const adapted = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
     if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(adapted))) continue;
+    if (!fitsOptions(field, cr.rule, adapted)) continue;
     best = { rule: cr.rule, score };
   }
   if (best) {

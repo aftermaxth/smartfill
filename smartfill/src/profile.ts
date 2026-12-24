@@ -89,7 +89,9 @@ export const PROFILE_FIELDS: ProfileField[] = [
     excludeMatch: '\\b(citizenship|phone\\s*country\\s*code|dial\\s*code|authorized|legally|eligible|permitted|allowed|sponsor|job is located|position is located)\\b',
     placeholder: 'e.g. United States',
   },
-  { key: 'city', label: 'City', group: 'Contact', match: '\\bcity\\b|location|where are you (based|located)', placeholder: 'e.g. Hoboken, NJ' },
+  { key: 'city', label: 'City', group: 'Contact', match: '\\bcity\\b|location|where are you (based|located)', placeholder: 'e.g. Hoboken, NJ',
+    // Where the job is, or where the user would like to work, is a choice about this job.
+    excludeMatch: `appl(y|ying) (for|to)|prefer|interested|(office|job|work|site|role|position|posting|internship) locations?|locations? (availab|you)|willing|relocat|${SOMEONE_ELSE}` },
   // "How did you hear about us? (LinkedIn, Company website...)" asks for a source, not the user's own URL.
   { key: 'linkedin', label: 'LinkedIn URL', group: 'Contact', input: 'url', match: 'linkedin', excludeMatch: `${SOURCE_QUESTION}|${SOMEONE_ELSE}` },
   {
@@ -97,7 +99,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     label: 'Website or portfolio',
     group: 'Contact',
     input: 'url',
-    match: 'website|portfolio|personal (site|url|link|page)|homepage|github|\\bblog\\b',
+    match: 'website|portfolio|personal (site|url|link|page)|homepage|\\bblog\\b',
     excludeMatch: `${SOURCE_QUESTION}|${SOMEONE_ELSE}`,
   },
   { key: 'currentCompany', label: 'Current company', group: 'Work', match: 'current (company|employer)|company name|^employer' },
@@ -149,8 +151,10 @@ export const PROFILE_FIELDS: ProfileField[] = [
     placeholder: 'e.g. LinkedIn',
   },
   { key: 'coverLetter', label: 'Cover letter', group: 'Common questions', input: 'textarea', match: 'cover letter' },
-  { key: 'school', label: 'School or university', group: 'Education', match: '\\bschool\\b|university|college|institution' },
-  { key: 'degree', label: 'Degree', group: 'Education', match: '\\bdegree\\b|education level|highest level of education', placeholder: 'e.g. B.S.' },
+  { key: 'school', label: 'School or university', group: 'Education', match: '\\bschool\\b|university|college|institution',
+    excludeMatch: '\\b(when|begin|began|start(ed)?|return(ing)?|dates?|year|month|gpa|clubs?|groups?|membership|high school|employees?|relatives?)\\b' },
+  { key: 'degree', label: 'Degree', group: 'Education', match: '\\bdegree\\b|education level|highest level of education',
+    excludeMatch: '\\b(when|begin|began|start(ed)?|dates?|year|month|gpa|major|specify)\\b', placeholder: 'e.g. B.S.' },
   { key: 'major', label: 'Field of study', group: 'Education', match: '\\bmajor\\b|field of study|discipline|area of study|concentration' },
   {
     key: 'eduStartDate',
@@ -200,7 +204,8 @@ export function effectiveConfig(cfg: Config): Config {
     }));
 
   const profileRules: Rule[] = PROFILE_FIELDS.filter((f) => (profile[f.key] ?? '').trim()).map((f) => ({
-    match: f.match,
+    // A GitHub question gets the website only if that is a GitHub address.
+    match: f.key === 'website' && /github\.com/i.test(profile.website!) ? `${f.match}|github` : f.match,
     excludeMatch: f.excludeMatch,
     value: profile[f.key]!,
     type: f.type,

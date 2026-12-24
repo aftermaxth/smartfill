@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rocket Test Intern - Acme</title>
+  <style>.q { margin: 10px; width: 420px }</style>
+</head>
+<body>
+  <!-- Questions whose title is only placed above the choices: a plain block (Lever) or a <label> tied to nothing (Ashby). -->
+  <h1>Rocket Test Intern</h1>
+  <form id="f">
+    <ul>
+      <li class="q"><label><div class="application-label">Time zone</div><div><select name="tz"><option value="">Select...</option><option>Eastern</option><option>Pacific</option></select></div></label></li>
+      <li class="q"><div><div class="application-label"><div class="text">Nick Name</div></div><div><input type="text" placeholder="Type your response" name="cards[a][field3]"></div></div></li>
+      <li class="q"><div><div class="application-label"><div class="text">Have you flown a rocket?<span class="required">&#10033;</span></div></div><div><ul>
+        <li><label><input type="radio" name="cards[b][field0]" value="Yes"><span>Yes</span></label></li>
+        <li><label><input type="radio" name="cards[b][field0]" value="No"><span>No</span></label></li></ul></div></div></li>
+    </ul>
+    <h4>How did you find us?</h4>
+    <ul>
+      <li class="q"><div><div class="application-label"><div class="text">Select One<span class="required">&#10033;</span></div></div><div><ul>
+        <li><label><input type="radio" name="cards[c][field0]" value="Fair"><span>Fair</span></label></li>
+        <li><label><input type="radio" name="cards[c][field0]" value="Friend"><span>Friend</span></label></li></ul></div></div></li>
+    </ul>
+    <fieldset class="q"><label class="question-title" for="none-1">Which rocket size have you built?</label>
+      <div><span><input type="radio" id="r-0" name="r"></span><label for="r-0">Small</label></div>
+      <div><span><input type="radio" id="r-1" name="r"></span><label for="r-1">Large</label></div></fieldset>
+    <fieldset class="q"><label class="question-title" for="none-2">Rocket clubs</label>
+      <div><span><input type="checkbox" id="c-0" name="Team A"></span><label for="c-0">Team A</label></div>
+      <div><span><input type="checkbox" id="c-1" name="Team B"></span><label for="c-1">Team B</label></div></fieldset>
+    <fieldset class="q"><label class="question-title" for="none-3">Who told you about us?</label>
+      <div><input role="combobox" aria-haspopup="listbox" aria-autocomplete="list" aria-expanded="false" placeholder="Start typing..." id="late"></div></fieldset>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    window.__submitted = 0;
+    // A dropdown whose list is drawn a moment after it opens, as React does.
+    const late = document.getElementById('late');
+    let menu = null;
+    const open = () => setTimeout(() => {
+      if (menu) return;
+      menu = document.createElement('div');
+      menu.setAttribute('role', 'listbox');
+      for (const t of ['Campus visit', 'Referral', 'Other']) {
+        const o = document.createElement('div');
+        o.setAttribute('role', 'option');
+        o.textContent = t;
+        o.addEventListener('click', () => { late.value = t; close(); });
+        menu.append(o);
+      }
+      document.body.append(menu);
+    }, 30);
+    const close = () => setTimeout(() => { menu?.remove(); menu = null; }, 10);
+    late.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') open(); if (e.key === 'Escape') close(); });
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+  </script>
+</body>
+</html>

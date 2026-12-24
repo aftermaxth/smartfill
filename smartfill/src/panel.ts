@@ -1,6 +1,7 @@
 import { DEFAULT_LINK_PORT, startChatLink, type ChatLink, type LinkStatus } from './chatlink.ts';
 import {
   applyTab,
+  attachFileTab,
   clearTab,
   geminiEndpoint,
   highlightField,
@@ -13,8 +14,8 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, DATE_PART_RE, remapFieldIds } from './shared.ts';
-import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, SiteMemoryMap } from './types.ts';
+import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, needsOwner, remapFieldIds } from './shared.ts';
+import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
 /* =========================================================================
    State
@@ -42,6 +43,14 @@ const aiDrafts = new Set<string>();
 /** Gap questions Gemini already looked at on this page (so SmartFill doesn't keep offering AI for them). */
 const aiTried = new Set<string>();
 let lastOutcomes: Record<string, FillOutcome> = {};
+/** Fields the site filled by itself after a resume upload. Its guesses are often wrong, so My info and the chat AI may replace them. */
+const siteFilled = new Set<string>();
+/** The resume kept in My info. */
+let resume: ResumeFile | null = null;
+/** How attaching the resume went, per page address, so one page never gets it twice. */
+const resumeDone = new Map<string, { ok: boolean; reason?: string }>();
+/** The page the chat AI last read: answers it sends without a review may only go there. */
+let chatSeen: { tabId: number; pageId: string; sigs: Map<string, string> } | null = null;
 
 /**
  * Field ids are positions on the page, so a question that appears or goes away (a Yes that opens a
@@ -56,7 +65,7 @@ function followRenumbering(moved: Map<string, string>): void {
     const to = moved.get(k);
     if (to !== undefined) overrides[to] = v;
   }
-  for (const set of [aiDrafts, aiTried]) {
+  for (const set of [aiDrafts, aiTried, siteFilled]) {
     const ids = [...set];
     set.clear();
     for (const id of ids) {
@@ -360,7 +369,7 @@ interface Row {
  * A bare "Month" box inside "Earliest start date" becomes "Earliest start date (Month)".
  */
 function titleOf(f: FieldIR): string {
-  const parts = f.label.split(' | ').map((x) => x.replace(/\s*\*\s*$/, '').trim());
+  const parts = f.label.split(' | ').map((x) => x.replace(/\s*[*✱]\s*$/, '').trim());
   const first = parts[0] ?? '';
   const t = DATE_PART_RE.test(first) && parts[1] && /\s/.test(parts[1]) ? `${parts[1]} (${first})` : first;
   return cleanText(t || f.prompt.slice(0, 80) || 'Untitled question', 600);
@@ -386,8 +395,14 @@ const SOURCE_TEXT: Record<FillPlanItem['source'], string> = {
   ai: 'AI draft',
 };
 
+const resumeKey = (f: FieldIR): string => {
+  const url = currentScan?.frames.find((x) => x.frameId === (f.frameId ?? 0))?.url ?? '';
+  return `${currentScan?.pageId}|${url}`;
+};
+
 function classify(): Row[] {
   if (!currentScan) return [];
+  const resumeField = currentScan.fields.find((f) => isResumeField(f));
   const plan = new Map(
     buildFillPlan(currentScan.fields, currentScan.origin, runtimeConfig(), currentMemory, overrides).map((p) => [
       p.fieldId,
@@ -404,6 +419,12 @@ function classify(): Row[] {
     const p = plan.get(f.id);
     const title = titleOf(f);
     if (f.protected) return { f, state: 'yours', title, note: '' };
+    if (f === resumeField && !f.value) {
+      const d = resumeDone.get(resumeKey(f));
+      if (d?.ok) return { f, state: 'done', title, note: 'Attached' };
+      if (d) return { f, state: 'left', title, note: `Upload this on the page (${d.reason ?? 'it could not be attached'})` };
+      if (resume && !sampleBlocked()) return { f, state: 'ready', title, note: resume.name };
+    }
     if (f.kind === 'file') return { f, state: f.value ? 'done' : 'left', title, note: f.value ? 'Attached' : 'Upload this on the page' };
     if (out?.status === 'verified') {
       // Show the answer as the user wrote it ("No", "$120,000"), not the page's raw readback ("false", "120000").
@@ -699,7 +720,9 @@ function renderFields(): void {
   const left = by('left');
   const ready = by('ready');
   const yours = by('yours');
-  const done = by('done');
+  const byChat = (r: Row) => Boolean(cfg.autoChat) && aiDrafts.has(r.f.id);
+  const done = by('done').filter((r) => !byChat(r));
+  const doneAi = by('done').filter(byChat);
 
   const add = (key: string, title: string, rs: Row[], defOpen: boolean, hint?: string, extra?: HTMLElement) => {
     if (!rs.length) return;
@@ -718,7 +741,9 @@ function renderFields(): void {
             'p',
             { class: 'help linked' },
             h('span', { class: 'led on', 'aria-hidden': 'true' }),
-            'Your chat AI is linked. Ask it to fill this application; you approve its answers here.'
+            cfg.autoChat
+              ? 'Your chat AI is linked and fills without asking. Ask it to fill this application, then check the page.'
+              : 'Your chat AI is linked. Ask it to fill this application; you approve its answers here.'
           )
         : h(
             'div',
@@ -779,6 +804,7 @@ function renderFields(): void {
     left.length === 0 && ready.length === 0,
     'Passwords, card and ID numbers, one-time codes. SmartFill never fills these or shows them to an AI. Click one to find it on the page.'
   );
+  add('ai', 'Written by your chat AI', doneAi, true, 'Filled without asking you first. Read these before you submit; change them on the page.');
   add('done', 'Filled', done, false);
   list.replaceChildren(frag);
 }
@@ -811,6 +837,7 @@ async function scan(tabId?: number): Promise<void> {
       for (const k of Object.keys(overrides)) delete overrides[k];
       aiDrafts.clear();
       aiTried.clear();
+      siteFilled.clear();
       lastOutcomes = {};
       consentAsk = false;
       if (review?.items.some((i) => i.fieldId)) expireReview('The page changed, so the suggested answers were dropped.');
@@ -851,18 +878,59 @@ async function scan(tabId?: number): Promise<void> {
   renderFields();
 }
 
+const SETTLE_MS = 6000;
+
+/**
+ * Attach the stored resume, before anything is typed: some sites read it and fill the form themselves, and often
+ * wrongly. What they filled is remembered in `siteFilled`, so My info can correct it. Returns where each field id
+ * went, or nothing if there was no resume to attach.
+ */
+async function attachResume(): Promise<Map<string, string> | undefined> {
+  const row = classify().find((r) => r.state === 'ready' && r.f.kind === 'file');
+  if (!row || !resume || !currentScan) return undefined;
+  const key = resumeKey(row.f);
+  const { tabId, pageId, fields } = currentScan;
+  setStatus('Attaching your resume...', 'busy');
+  resumeDone.set(key, await attachFileTab(tabId, row.f, resume));
+  if (!resumeDone.get(key)!.ok) return undefined;
+  // Give the site time to read it: go on once the form stops changing.
+  const look = (s: TabScanResult) => s.fields.map((f) => `${f.signature}=${f.value}`).join('\n');
+  let last = look(currentScan);
+  let now = currentScan;
+  let same = 0;
+  for (const started = Date.now(); Date.now() - started < SETTLE_MS && same < 3; ) {
+    await sleep(400);
+    now = await scanTab(tabId);
+    const l = look(now);
+    same = l === last ? same + 1 : 0;
+    last = l;
+  }
+  await scan(tabId);
+  if (!currentScan || currentScan.pageId !== pageId) return new Map();
+  const moved = remapFieldIds(fields, currentScan.fields);
+  const after = new Map(currentScan.fields.map((f) => [f.id, f]));
+  for (const f of fields) {
+    const to = moved.get(f.id);
+    if (to !== undefined && f.kind !== 'file' && !f.value && after.get(to)?.value) siteFilled.add(to);
+  }
+  return moved;
+}
+
 /** Fills the page. Returns where each field id went (filling can renumber the page), or nothing on an error. */
 async function run(dryRun: boolean): Promise<Map<string, string> | undefined> {
   let moved: Map<string, string> | undefined;
   try {
+    const early = dryRun ? undefined : await attachResume();
     const res = await applyTab(runtimeConfig(), currentMemory, {
       tabId: currentScan?.tabId,
       overwrite: Boolean($<HTMLInputElement>('over')?.checked),
       dryRun,
       overrides,
       baseScan: currentScan,
+      replaceIds: siteFilled,
     });
-    moved = res.moved;
+    // Attaching the resume may have renumbered the page before the fill did.
+    moved = early ? new Map([...early].flatMap(([a, b]) => (res.moved.has(b) ? [[a, res.moved.get(b)!] as const] : []))) : res.moved;
     const before = new Set(
       Object.values(lastOutcomes)
         .filter((o) => o.status === 'verified')
@@ -871,6 +939,7 @@ async function run(dryRun: boolean): Promise<Map<string, string> | undefined> {
     currentScan = res.scan;
     followRenumbering(res.moved);
     lastOutcomes = Object.fromEntries(res.outcomes.filter((o) => o.status !== 'preview').map((o) => [o.id, o]));
+    for (const o of res.outcomes) if (o.status === 'verified') siteFilled.delete(o.id);
     const newlyFilled = res.outcomes.filter((o) => o.status === 'verified' && !before.has(o.id)).length;
     const count = (st: FillOutcome['status']) => res.outcomes.filter((o) => o.status === st).length;
     setLog(
@@ -949,12 +1018,35 @@ async function approveReview(): Promise<void> {
   if (!r) return;
   review = null;
   saveReviewState();
+  // Cleared notes mean "skip", never "erase the notes already saved".
+  const notesItem = r.items.find((i) => i.notes);
+  const notes = notesItem && cleanText(notesItem.value, 20000).trim() ? notesItem : undefined;
+  if (notes) {
+    cfg.chatContext = cleanText(notes.value, 20000).trim();
+    persist(true);
+    syncAdvanced();
+  }
+  const { edited, skipped, moved } = await fillItems(r.items, (it) => it.remember ?? r.remember, notes ? 'Notes saved.' : 'Nothing to fill.');
+  settleWaiters(r, 'approved', edited, skipped, moved);
+  // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
+  if (r.source === 'chat' && !r.waiters.length) {
+    const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
+    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped, moved })];
+  }
+}
+
+/** Fill accepted answers, together with everything My info covers, and check each one on the page. */
+async function fillItems(
+  items: ReviewItem[],
+  remember: (it: ReviewItem) => boolean,
+  nothingText: string
+): Promise<{ edited: Set<string>; skipped: Set<string>; moved?: Map<string, string> }> {
   const edited = new Set<string>();
   const skipped = new Set<string>();
   const toSave: [string, string, string][] = []; // [field id, question, answer]
   const live = new Map((currentScan?.fields ?? []).map((f) => [f.id, f]));
   let toFill = 0;
-  for (const it of r.items) {
+  for (const it of items) {
     if (it.notes) continue;
     const id = it.fieldId!;
     const v = it.value.trim();
@@ -969,32 +1061,19 @@ async function approveReview(): Promise<void> {
     delete lastOutcomes[id];
     aiDrafts.add(id);
     toFill++;
-    if (it.remember ?? r.remember) toSave.push([id, it.title, v]);
-  }
-  // Cleared notes mean "skip", never "erase the notes already saved".
-  const notesItem = r.items.find((i) => i.notes);
-  const notes = notesItem && cleanText(notesItem.value, 20000).trim() ? notesItem : undefined;
-  if (notes) {
-    cfg.chatContext = cleanText(notes.value, 20000).trim();
-    persist(true);
-    syncAdvanced();
+    if (remember(it)) toSave.push([id, it.title, v]);
   }
   let moved: Map<string, string> | undefined;
   if (toFill) moved = await withBusy('go', 'Filling...', () => run(false));
   else {
-    setStatus(notes ? 'Notes saved.' : 'Nothing to fill.', 'ok');
+    setStatus(nothingText, 'ok');
     renderFields();
   }
   // Filling can renumber the page: each answer is looked up under the id its question has now.
   // Remember only answers that really went in: a date or number the page rejected must not come back next time.
   const verified = toSave.filter(([id]) => outcomeOf(id, moved)?.status === 'verified');
   if (verified.length) saveAnswers(verified.map(([, q, v]) => [q, v]));
-  settleWaiters(r, 'approved', edited, skipped, moved);
-  // Restored after the panel reopened: nobody is waiting, so the chat AI hears about it on its next call.
-  if (r.source === 'chat' && !r.waiters.length) {
-    const ids = r.items.flatMap((i) => (i.fieldId ? [i.fieldId] : []));
-    lateChatResults = [...lateChatResults, ...chatResults(ids, { status: 'approved', edited, skipped, moved })];
-  }
+  return { edited, skipped, moved };
 }
 
 function discardReview(): void {
@@ -1141,6 +1220,7 @@ function statusFor(r: Row): string {
     // The reason can quote the answer that didn't fit ("No option matches 'Austin, TX'"): blank out contact details.
     return r.out?.status === 'failed' ? `needs answer (last answer did not fit: ${redactPersonal(r.out.reason ?? 'unknown')})` : 'needs answer';
   }
+  if (r.state === 'done' && siteFilled.has(r.f.id)) return 'the site filled this from the resume: answer only to replace it';
   return r.state === 'ready' ? 'will fill from My info (not on the page yet)' : 'filled';
 }
 
@@ -1157,18 +1237,21 @@ function questionFor(r: Row, withStatus = false): Record<string, unknown> {
   const status = statusFor(r);
   if (withStatus || status !== 'needs answer') q.status = status;
   if (r.state === 'left') {
-    const ctx = redactPersonal(cleanText(r.f.prompt, 300));
-    if (ctx && ctx !== q.question && !String(q.question).includes(ctx)) q.context = ctx;
     const opts = r.f.options?.filter(Boolean).map((o) => redactPersonal(cleanText(o, 300)));
-    if (opts?.length) q.options = opts.slice(0, 200);
-    if (r.f.optionsComplete === false) q.options_complete = false;
+    const ctx = contextBeyond(redactPersonal(cleanText(r.f.prompt, 600)), String(q.question), opts).slice(0, 300);
+    if (ctx && !String(q.question).includes(ctx)) q.context = ctx;
+    if (opts && isCountryList(opts)) q.options = 'a list of countries';
+    else {
+      if (opts?.length) q.options = opts.slice(0, 200);
+      if (r.f.optionsComplete === false) q.options_complete = false;
+    }
     if (r.f.multi) q.type = 'multiple choice (answer with options separated by ";")';
   }
   return q;
 }
 
 /** Open questions the chat AI can answer: not files, not secrets. */
-const isOpen = (r: Row) => r.state === 'left' && r.f.kind !== 'file';
+const isOpen = (r: Row) => (r.state === 'left' && r.f.kind !== 'file') || (r.state === 'done' && siteFilled.has(r.f.id));
 
 const POSTING_SHORT = 1500;
 const POSTING_LONG = 8000;
@@ -1183,20 +1266,29 @@ let lateChatResults: Record<string, string>[] = [];
  */
 async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean } = {}): Promise<Record<string, unknown>> {
   const rows = classify();
-  const open = rows.filter(isOpen);
+  // Without approvals, what only the user can settle is named, not offered: shorter, and nothing to wait for.
+  const theirs = cfg.autoChat ? rows.filter((r) => isOpen(r) && needsOwner(r.f)) : [];
+  const open = rows.filter((r) => isOpen(r) && !theirs.includes(r));
+  chatSeen = currentScan && {
+    tabId: currentScan.tabId,
+    pageId: currentScan.pageId,
+    sigs: new Map(currentScan.fields.map((f) => [f.id, f.signature])),
+  };
   const out: Record<string, unknown> = {};
   if (opts.all) out.questions = rows.filter((r) => r.state !== 'yours').map((r) => questionFor(r, true));
   else {
     out.questions = open.map((r) => questionFor(r));
     const willFill = rows.filter((r) => r.state === 'ready').length;
-    const filled = rows.filter((r) => r.state === 'done').length;
+    const filled = rows.filter((r) => r.state === 'done' && !isOpen(r)).length;
     if (willFill) out.will_fill_from_my_info = willFill;
     if (filled) out.already_filled = filled;
   }
   const uploads = rows
-    .filter((r) => r.state === 'left' && r.f.kind === 'file')
+    // "Autofill from resume" is the site's shortcut, not something the application asks for.
+    .filter((r) => r.state === 'left' && r.f.kind === 'file' && !/\bauto-?\s?fill\b/i.test(r.title))
     .map((r) => (r.f.required ? `${r.title} (required)` : r.title));
   if (uploads.length) out.user_uploads = uploads;
+  if (theirs.length) out.left_for_the_user = theirs.map((r) => redactPersonal(cleanText(r.title, 80)));
   const secrets = rows.filter((r) => r.state === 'yours').length;
   if (secrets) out.secret_field_count = secrets;
   if (sampleBlocked()) out.my_info_is_sample_data = 'My info holds sample data, so SmartFill fills nothing from it here. Tell the user to replace it in My info.';
@@ -1253,7 +1345,7 @@ function checkAnswers(raw: unknown): { accepted: ReviewItem[]; results: Record<s
       continue;
     }
     // "will fill from My info" is only a plan: the chat AI may propose a better answer (the user approves it).
-    if (r.state === 'done') {
+    if (r.state === 'done' && !isOpen(r)) {
       results.push({ id, result: 'refused: already filled on the page (the user can change it there)' });
       continue;
     }
@@ -1296,7 +1388,73 @@ function chatResults(ids: string[], decision: ReviewDecision): Record<string, st
   });
 }
 
+/** Why the page in front of the user is not the one the chat AI read, or '' if it is. */
+function notTheReadPage(): string {
+  if (!currentScan) return 'no application page is open in Chrome';
+  if (!chatSeen) return 'read the application first';
+  if (chatSeen.tabId !== currentScan.tabId) return 'another tab is in front now, not the application you read';
+  return chatSeen.pageId === currentScan.pageId ? '' : 'the page changed since you read it';
+}
+
+/** Hand answers to the user without making the chat AI wait: how they went is reported on its next call. */
+function stageForLater(staged: Promise<ReviewDecision>, ids: string[]): void {
+  void staged.then((d) => {
+    const late =
+      d.status === 'approved'
+        ? chatResults(ids, d)
+        : ids.map((id) => ({
+            id,
+            result: d.status === 'declined' ? 'skipped by the user' : 'dropped: the page changed before the user approved',
+          }));
+    lateChatResults = [...lateChatResults, ...late];
+  });
+}
+
+/**
+ * The user turned on "fill without asking": the chat AI's answers go straight in, with everything My info covers.
+ * They only go into the page it read, question by question; consent, signature and self-identification answers
+ * still wait for the user; and nothing is remembered for later forms, since nobody has read it yet.
+ */
+async function linkFillNow(args: Record<string, unknown>): Promise<unknown> {
+  await scan();
+  const wrong = notTheReadPage();
+  if (wrong) return { status: `nothing filled: ${wrong}`, note: 'Read the application again.' };
+  const { accepted, results } = checkAnswers(args.answers);
+  const byId = new Map(currentScan!.fields.map((f) => [f.id, f]));
+  const now: ReviewItem[] = [];
+  const held: ReviewItem[] = [];
+  for (const it of accepted) {
+    if (chatSeen!.sigs.get(it.fieldId!) !== it.signature) results.push({ id: it.fieldId!, result: 'refused: this question changed since you read it' });
+    else (needsOwner(byId.get(it.fieldId!)!) ? held : now).push(it);
+  }
+  let moved: Map<string, string> | undefined;
+  let filled = 0;
+  if (now.length || classify().some((r) => r.state === 'ready')) {
+    const d = now.length ? await fillItems(now, () => false, '') : { edited: new Set<string>(), skipped: new Set<string>(), moved: await run(false) };
+    moved = d.moved;
+    for (const r of chatResults(now.map((i) => i.fieldId!), { status: 'approved', ...d })) {
+      if (r.result === 'filled') filled++;
+      else results.push(r);
+    }
+  }
+  // Filling can renumber the page: ask about each held answer under the id its question has now.
+  const ask = held.flatMap((it) => {
+    const id = moved ? moved.get(it.fieldId!) : it.fieldId;
+    return id !== undefined && currentScan?.fields.some((f) => f.id === id && f.signature === it.signature) ? [{ ...it, fieldId: id }] : [];
+  });
+  if (ask.length) stageForLater(stageReview('chat', ask, false), ask.map((i) => i.fieldId!));
+  return {
+    status: 'filled without a review (the user allows this)',
+    your_answers_filled: filled,
+    ...(results.length ? { problems: results } : {}),
+    ...(ask.length ? { note: 'Consent, signature and self-identification answers wait for the user in the panel.' } : {}),
+    ...(await pageView({ text: false })),
+    submitted: false,
+  };
+}
+
 async function linkFill(args: Record<string, unknown>): Promise<unknown> {
+  if (cfg.autoChat) return withBusy('go', 'Your chat AI is filling this application...', () => linkFillNow(args));
   // Check the answers against the page in front of the user now, not a scan of a tab they have left.
   await scan();
   const { accepted, results } = checkAnswers(args.answers);
@@ -1307,16 +1465,7 @@ async function linkFill(args: Record<string, unknown>): Promise<unknown> {
   const decision = await withTimeout(staged, APPROVAL_WAIT_MS);
   if (!decision) {
     // Still waiting: when the user decides, the outcome is reported on the chat AI's next call.
-    void staged.then((d) => {
-      const late =
-        d.status === 'approved'
-          ? chatResults(ids, d)
-          : ids.map((id) => ({
-              id,
-              result: d.status === 'declined' ? 'skipped by the user' : 'dropped: the page changed before the user approved',
-            }));
-      lateChatResults = [...lateChatResults, ...late];
-    });
+    stageForLater(staged, ids);
     return {
       status: 'waiting for the user',
       results,
@@ -1349,6 +1498,23 @@ const NEXT_WAIT_MS = 6000;
  * does not need another read.
  */
 async function linkNext(): Promise<unknown> {
+  return cfg.autoChat ? withBusy('go', 'Your chat AI is going to the next page...', linkNextNow) : pressAndRead();
+}
+
+/** Without approvals nobody presses "Fill" either: put in what My info covers before leaving the page. */
+async function linkNextNow(): Promise<unknown> {
+  await scan();
+  const wrong = notTheReadPage();
+  if (wrong) return { result: `refused: ${wrong}`, note: 'Read the application again.' };
+  if (review) return { result: 'refused: answers on this page are waiting for the user in the SmartFill panel' };
+  const ready = classify().some((r) => r.state === 'ready');
+  if (ready) await run(false);
+  const res = (await pressAndRead()) as Record<string, unknown>;
+  // The last page: say what is still open now that My info is in.
+  return ready && String(res.result).startsWith('refused') ? { ...res, ...(await pageView({ text: false })) } : res;
+}
+
+async function pressAndRead(): Promise<unknown> {
   await scan(); // the tab in front of the user now
   const tabId = currentScan?.tabId;
   const before = pageKey();
@@ -1521,6 +1687,32 @@ function renderProfileForm(): void {
   host.replaceChildren(frag);
 }
 
+const RESUME_MAX = 5 * 1024 * 1024;
+
+function renderResume(msg = ''): void {
+  const state = $('resume-state');
+  if (state) state.textContent = msg || (resume ? `Saved: ${resume.name}` : 'No resume saved.');
+  const del = $<HTMLButtonElement>('resume-del');
+  if (del) del.hidden = !resume;
+}
+
+async function saveResume(file: File): Promise<void> {
+  if (!/\.(pdf|docx?|rtf|odt|txt)$/i.test(file.name)) return renderResume('Pick a PDF, Word, RTF, ODT or text file.');
+  if (file.size > RESUME_MAX) return renderResume('That file is too big (5 MB at most).');
+  const url = await new Promise<string>((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => no(r.error);
+    r.readAsDataURL(file);
+  });
+  const next: ResumeFile = { name: file.name, type: file.type, data: url.slice(url.indexOf(',') + 1) };
+  await chrome.storage.local.set({ resume: next });
+  resume = next;
+  resumeDone.clear();
+  renderResume();
+  setStatus('Resume saved.', 'ok');
+}
+
 function renderAnswers(): void {
   const host = $('answers-list');
   if (!host) return;
@@ -1574,6 +1766,8 @@ function syncAdvanced(): void {
   if (consent) consent.checked = Boolean(cfg.aiConsentAt);
   const salary = $<HTMLInputElement>('ai-salary');
   if (salary) salary.checked = Boolean(cfg.shareSalaryWithAi);
+  const auto = $<HTMLInputElement>('auto-chat');
+  if (auto) auto.checked = Boolean(cfg.autoChat);
   const state = $('link-state');
   if (state) {
     state.textContent =
@@ -1632,7 +1826,7 @@ function saveAdvancedJson(): boolean {
    ========================================================================= */
 
 async function init(): Promise<void> {
-  const stored = await chrome.storage.local.get(['cfg', 'memory', 'watch', 'aiKey', 'linkPort']);
+  const stored = await chrome.storage.local.get(['cfg', 'memory', 'watch', 'aiKey', 'linkPort', 'resume']);
   const raw = (stored.cfg as Config | undefined) ?? DEFAULT_CFG;
   cfg = {
     ...structuredClone(DEFAULT_CFG),
@@ -1641,12 +1835,33 @@ async function init(): Promise<void> {
   };
   aiKey = (stored.aiKey as string) || raw.ai?.apiKey || '';
   currentMemory = (stored.memory as SiteMemoryMap | undefined) ?? {};
+  resume = (stored.resume as ResumeFile | undefined) ?? null;
   const watchEl = $<HTMLInputElement>('watch');
   if (watchEl) watchEl.checked = stored.watch !== false;
 
   renderProfileForm();
+  renderResume();
   renderAnswers();
   syncAdvanced();
+
+  $<HTMLInputElement>('resume-file')?.addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) saveResume(file).catch(() => renderResume("That file couldn't be saved."));
+  });
+  $('resume-del')?.addEventListener('click', async () => {
+    resume = null;
+    await chrome.storage.local.remove('resume');
+    const input = $<HTMLInputElement>('resume-file');
+    if (input) input.value = '';
+    renderResume();
+    setStatus('Resume removed.', 'info');
+  });
+  $<HTMLInputElement>('auto-chat')?.addEventListener('change', (e) => {
+    cfg.autoChat = (e.target as HTMLInputElement).checked;
+    persist(true);
+    setStatus(cfg.autoChat ? 'Your chat AI fills without asking now.' : 'Your chat AI asks before it fills now.', 'ok');
+  });
 
   $('go')?.addEventListener('click', () => {
     const mode = $('go')?.dataset.mode;

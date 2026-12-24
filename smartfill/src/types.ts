@@ -69,6 +69,8 @@ export interface Config {
   aiConsentAt?: number;
   /** Desired salary is sent to the AI only if the user turns this on. */
   shareSalaryWithAi?: boolean;
+  /** The user lets the linked chat AI fill its answers without an approval each time (off unless they tick it). */
+  autoChat?: boolean;
   rules: Rule[];
   ai?: AiConfig;
 }
@@ -87,6 +89,16 @@ export interface FillPlanItem {
   type?: Rule['type'];
   source: 'override' | 'memory' | 'rule' | 'fuzzy' | 'ai';
   confidence: number;
+  /** Replace what is in the field: the site wrote it there itself (from an uploaded resume), not the user. */
+  overwrite?: boolean;
+}
+
+/** The resume the user keeps in My info, attached to resume upload fields. Never sent to an AI. */
+export interface ResumeFile {
+  name: string;
+  type: string;
+  /** base64 */
+  data: string;
 }
 
 export interface FillOutcome {

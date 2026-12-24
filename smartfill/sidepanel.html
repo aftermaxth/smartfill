@@ -31,7 +31,7 @@
       <div id="pair-card" class="pair" hidden>
         <h2 class="pair-title">Link your chat AI</h2>
         <p class="help">Your chat AI is running. Ask it to fill this application: it will show you a one-time code. Type the code here.</p>
-        <p class="help">Once linked, it can see the questions and the page text (your contact details are blanked out) and suggest answers. Nothing it suggests is filled until you approve it.</p>
+        <p class="help">Once linked, it can see the questions and the page text (your contact details are blanked out) and suggest answers. Nothing it suggests is filled until you approve it, unless you turned that off in My info.</p>
         <div class="field-ctrl">
           <input id="pair-code" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="9" placeholder="1234-5678" aria-label="Code from your chat AI">
           <button id="pair-btn" class="btn" type="button">Link</button>
@@ -44,6 +44,15 @@
     <section id="view-info" class="view" aria-label="My info" hidden>
       <p class="lead">Type this once. SmartFill uses it on every application. It stays on this computer.</p>
       <div id="profile-form"></div>
+
+      <fieldset class="box">
+        <legend>Resume</legend>
+        <p class="help">SmartFill attaches this file where a form asks for your resume. It is never shown to an AI. Pick another one any time, for example a version made for one job.</p>
+        <div class="fld"><label for="resume-file">Resume file</label>
+          <input id="resume-file" type="file" accept=".pdf,.doc,.docx,.rtf,.odt,.txt"></div>
+        <p id="resume-state" class="help" role="status"></p>
+        <div class="row"><button id="resume-del" class="btn" type="button" hidden>Remove resume</button></div>
+      </fieldset>
 
       <fieldset class="box">
         <legend>Saved answers</legend>
@@ -77,7 +86,11 @@
 
       <fieldset class="box">
         <legend>Chat AI link (optional)</legend>
-        <p class="help">Lets a chat AI such as Claude read the open application and suggest answers. <b>Shared with it:</b> question texts and choices, and the page's visible text with your contact details blanked out. <b>Never shared:</b> your saved info, answers already on the page, or secret fields (passwords, card and ID numbers, codes). You approve every answer.</p>
+        <p class="help">Lets a chat AI such as Claude read the open application and suggest answers. <b>Shared with it:</b> question texts and choices, and the page's visible text with your contact details blanked out. <b>Never shared:</b> your saved info, answers already on the page, or secret fields (passwords, card and ID numbers, codes). You approve every answer, unless you turn that off here.</p>
+        <div class="toggles">
+          <label class="check"><input type="checkbox" id="auto-chat"><span>Let my chat AI fill without asking me each time</span></label>
+        </div>
+        <p class="help">When on, a linked chat AI can fill the application you have open: its own answers, My info and your resume. It only asks you about consent, signature and self-identification questions. It never submits: check the page before you do.</p>
         <p id="link-state" class="help"></p>
         <div class="row"><button id="unlink-btn" class="btn" type="button" hidden>Unlink chat AI</button></div>
       </fieldset>
