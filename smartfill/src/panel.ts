@@ -1543,6 +1543,11 @@ async function openApplication(raw: string): Promise<string> {
     await chrome.tabs.update(id, { url: base + site.form });
     await pageLoaded(id, (u) => u.startsWith(base + site.form));
   }
+  return readyForm(id, base);
+}
+
+/** Wait until the form and the choices of its dropdowns are there. Returns why it is not, or ''. */
+async function readyForm(id: number, base: string, again = false): Promise<string> {
   for (const end = Date.now() + 8000; Date.now() < end; await sleep(250)) {
     await scan(id);
     if ((currentScan?.fields.length ?? 0) >= 3) break;
@@ -1550,10 +1555,22 @@ async function openApplication(raw: string): Promise<string> {
   }
   // Some dropdowns get their choices a moment after the form is drawn: the chat AI needs to see them.
   // One My info has a plan for counts too: its choices can show that the plan does not fit ("I am a U.S. citizen" for "No").
-  const bare = () => classify().some((r) => (r.state === 'left' || (r.state === 'ready' && !isSearchedList(r.f.label))) && r.f.kind === 'combo' && !r.f.options?.length);
-  for (const end = Date.now() + 2500; bare() && Date.now() < end; ) {
+  const bare = () => classify().some((r) => (r.state === 'left' || r.state === 'ready') && r.f.kind === 'combo' && !r.f.options?.length && !isSearchedList(r.f.label));
+  // Not one of several dropdowns opens: the page's own scripts did not start, and whatever is filled now is lost.
+  const dead = () => {
+    const lists = classify().filter((r) => r.f.kind === 'combo' && !isSearchedList(r.f.label));
+    return lists.length >= 3 && lists.every((r) => !r.f.options?.length && !r.f.value);
+  };
+  const since = Date.now();
+  while (bare() && Date.now() - since < 5000 && (again || Date.now() - since < 2000 || !dead())) {
     await sleep(300);
     await scan(id);
+  }
+  if (!again && dead()) {
+    await chrome.tabs.reload(id);
+    await sleep(300);
+    await pageLoaded(id, () => true);
+    return readyForm(id, base, true);
   }
   return '';
 }

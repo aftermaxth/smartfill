@@ -258,12 +258,22 @@ export function signatureOf(ir: Pick<FieldIR, 'kind' | 'label' | 'prefix' | 'suf
 
 /**
  * Wait. Chrome slows the timers of a page nobody can see (its window is covered, or its tab is behind another) to
- * one a second, and after five minutes to one a minute, so there the wait goes by the clock instead.
+ * one a second, and after five minutes to one a minute. So there the extension's background worker, whose timers are
+ * not slowed, keeps the time. Without an answer from it the wait goes by the clock; that keeps the page's process
+ * busy, and tabs of one job site share a process, so it is only the way out.
  */
 export async function nap(ms: number): Promise<void> {
   if (typeof document === 'undefined' || !document.hidden) return new Promise((r) => setTimeout(r, ms));
+  const end = performance.now() + ms;
+  if (ms >= 10 && globalThis.chrome?.runtime?.id && !/^chrome-extension:/.test(location.protocol)) {
+    const ok = await Promise.race([
+      chrome.runtime.sendMessage({ type: 'sf-nap', ms }).then((r: unknown) => r === true, () => false),
+      new Promise<boolean>((r) => setTimeout(() => r(true), ms + 1000)),
+    ]);
+    if (ok) return;
+  }
   const { port1, port2 } = new MessageChannel();
-  for (const end = performance.now() + ms; performance.now() < end; ) {
+  while (performance.now() < end) {
     await new Promise((r) => {
       port1.onmessage = r;
       port2.postMessage(0);

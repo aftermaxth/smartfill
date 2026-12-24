@@ -600,6 +600,15 @@ function isPlaceholderOption(o: HTMLOptionElement, index: number): boolean {
   return o.getAttribute('value') === '' || (!o.getAttribute('value') && /^(choose|select|pick|--+|none)\b/i.test(norm(o.textContent)));
 }
 
+/**
+ * A search box that keeps what was picked in a hidden input next to it (Lever's city). A resume attached later
+ * empties the hidden one while the box still shows the city: the site would receive nothing.
+ */
+const pickWasLost = (el: Element): boolean => {
+  const kept = el.nextElementSibling;
+  return el instanceof HTMLInputElement && kept instanceof HTMLInputElement && kept.type === 'hidden' && !kept.value && /selected|picked/i.test(`${kept.id} ${kept.name}`);
+};
+
 function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): string {
   if (kind === 'math') {
     const disp = el.querySelector('.mq-root-block, [data-math-display]');
@@ -660,6 +669,7 @@ function readInitialValue(el: Element, kind: FieldKind, groupEls?: Element[]): s
     const chips = tagChips(el);
     if (chips.length) return chips.join(', ');
   }
+  if (pickWasLost(el)) return '';
   if ('value' in el) return String((el as HTMLInputElement).value ?? '');
   return norm(el.textContent);
 }

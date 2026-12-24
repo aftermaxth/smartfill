@@ -404,7 +404,13 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
     if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
     // A type-ahead (city, school) often asks a server for its list: that takes longer than opening a menu.
     const typeahead = /list|both/.test(inner.getAttribute('aria-autocomplete') ?? '') && !f.ir.options?.length;
-    const waited = await waitForOptionList(val, scopeContainer, typeahead ? TYPEAHEAD_MS : undefined);
+    // Some keep only suggestions with the very words typed: "Hoboken, NJ" hides "Hoboken, New Jersey, United States".
+    const city = typeahead ? /^([^,]{3,}),\s*\S/.exec(val)?.[1] : undefined;
+    let waited = await waitForOptionList(val, scopeContainer, typeahead ? (city ? 1500 : TYPEAHEAD_MS) : undefined);
+    if (city && !waited.length) {
+      setNativeValue(inner, city);
+      waited = await waitForOptionList(val, scopeContainer, TYPEAHEAD_MS);
+    }
     if (waited.length) {
       const pick = pickOptionMatch(
         waited.map((o) => norm(o.textContent)),
@@ -432,6 +438,15 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
       throw new NoMatchError(`The site's list has nothing for "${val}"`);
     }
     emitKeys(inner, 'Enter');
+    if (trigger.closest('.select__control')) {
+      // This kind empties its box when something is picked: text still in it was only typed, and the site has no answer.
+      await sleep(20);
+      if (inner.value && [norm(val), city].includes(norm(inner.value))) {
+        setNativeValue(inner, '');
+        closeCombo();
+        throw new NoMatchError('its list did not open');
+      }
+    }
     return;
   }
 

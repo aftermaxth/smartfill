@@ -18,6 +18,11 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  // A page behind other tabs, whose own timers Chrome slows down, waits by this clock.
+  if (msg?.type === 'sf-nap' && sender.id === chrome.runtime.id && typeof msg.ms === 'number') {
+    setTimeout(() => reply(true), Math.min(Math.max(msg.ms, 0), 5000));
+    return true;
+  }
   // Only SmartFill's own popup may ask for the side panel.
   if (sender.id !== chrome.runtime.id || sender.tab || sender.origin !== `chrome-extension://${chrome.runtime.id}`) return;
   if (msg?.type === 'sf-open-sidepanel') {

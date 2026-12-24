@@ -1334,9 +1334,12 @@ async function run() {
       assert.equal(auto.waiting_for_approval.length, 2, JSON.stringify(auto));
       assert.match((await tool('smartfill_next_page')).result, /waiting for the user/);
       // Replacing the site's guess needs no click, and leaves the waiting answers alone.
+      // A resume swapped on the page empties the hidden half of the city, as Lever does.
+      await page.evaluate(() => (document.getElementById('loc-picked').value = ''));
       const club2 = await tool('smartfill_fill_answers', { answers: [{ id: club.id, answer: 'Acme Robot Club' }] });
       assert.equal(club2.your_answers_filled, 1, JSON.stringify(club2));
       assert.equal(await page.locator('#org').inputValue(), 'Acme Robot Club');
+      assert.equal(await page.locator('#loc-picked').inputValue(), 'Hoboken, New Jersey, United States', 'the city is picked again, not only shown');
       assert.equal(await page.locator('#gen').inputValue(), '');
       assert.equal(await page.evaluate(() => window.__uploads.length), 1, 'never attached twice');
       await panel.waitForFunction(() => document.querySelector('#go')?.dataset.mode === 'approve', null, { timeout: 5000 });
@@ -1512,8 +1515,8 @@ async function run() {
           `application ${n + 1}`
         );
         assert.deepEqual(
-          await jobTab(n).evaluate(() => [grad.value, document.getElementById('cal'), document.getElementById('branch').dataset.picked, document.querySelectorAll('[role="listbox"]').length]),
-          ['05/15/2029', null, 'Legged', 0],
+          await jobTab(n).evaluate(() => [grad.value, document.getElementById('cal'), document.getElementById('branch').dataset.picked, document.getElementById('town').dataset.picked, document.querySelectorAll('[role="listbox"]').length]),
+          ['05/15/2029', null, 'Legged', 'Hoboken, New Jersey, United States', 0],
           'a whole date, a pick from the list worded shorter, and nothing left open over the page'
         );
         assert.match(await jobTab(n).locator('#phone').inputValue(), /\d{3}.*\d{4}/);

@@ -9,7 +9,7 @@
   <!-- One of several applications filled at once, in a tab behind the others: a header whose class says "options" and
        that is always in view, lists drawn late, a dozen countries with the same dialing code, a required cover letter,
        the same essay asked twice, a calendar that makes a date of its own out of anything but a whole date and stays open
-       until Escape, a place search that finds nothing, and a list that is only there once something was typed. -->
+       until Escape, a place search that shows only what holds the very words typed, and a list that is only there once something was typed. -->
   <div class="application--header--autofill-options">Autofill imports your profile info and resume</div>
   <h1 id="job"></h1>
   <form id="f">
@@ -51,7 +51,7 @@
     grad.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('cal')?.remove(); });
     grad.addEventListener('blur', () => { if (grad.value && !/^\d\d\/\d\d\/\d{4}$/.test(grad.value)) grad.value = '12/31/2028'; });
     // The searches: lists at the end of the page, as the real ones are.
-    for (const [id, items] of Object.entries({ town: [], branch: ['Legged', 'Flying'] })) {
+    for (const [id, items] of Object.entries({ town: ['Hoboken, New Jersey, United States', 'Hoboken, Georgia, United States'], branch: ['Legged', 'Flying'] })) {
       const box = document.getElementById(id);
       let list = null;
       const close = () => { list?.remove(); list = null; box.setAttribute('aria-expanded', 'false'); };
