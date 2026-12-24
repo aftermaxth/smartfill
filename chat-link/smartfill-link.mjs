@@ -49,7 +49,7 @@ const STALE_PANEL_MS = POLL_HOLD_MS + 10000; // a paired panel polls at least th
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_PAIR_ATTEMPTS = 5;
 const MAX_BODY = 2_000_000;
-const VERSION = '3.3.0';
+const VERSION = '3.4.0';
 const RELAY_FILE = join(homedir(), '.smartfill-link', `relay-${PORT}`);
 
 const log = (...a) => process.stderr.write(`[smartfill-link] ${a.join(' ')}\n`);

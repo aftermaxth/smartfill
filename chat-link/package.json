@@ -1,6 +1,6 @@
 {
   "name": "smartfill-link",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "Lets a chat AI (Claude Code, Claude Desktop, any MCP client) suggest answers to the SmartFill Chrome extension. You approve every answer in the extension.",
   "private": true,
   "type": "module",

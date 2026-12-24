@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "smartfill-link",
   "display_name": "SmartFill chat link",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "Lets Claude read the job application open in the SmartFill side panel and propose answers, which you approve in the panel before anything is filled.",
   "author": {
     "name": "aftermaxth",

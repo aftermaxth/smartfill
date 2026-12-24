@@ -1,8 +1,8 @@
-# Chrome Web Store listing: SmartFill 3.3.0
+# Chrome Web Store listing: SmartFill 3.4.0
 
 Everything to paste into the Developer Dashboard, tab by tab. Keep it in step with the code and `PRIVACY.md`.
 
-**Upload:** `dist/smartfill-3.3.0.zip` (made by `npm run dist`; `manifest.json` sits at the zip's root).
+**Upload:** `dist/smartfill-3.4.0.zip` (made by `npm run dist`; `manifest.json` sits at the zip's root).
 
 ## Order of work
 

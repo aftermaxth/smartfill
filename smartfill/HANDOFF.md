@@ -158,6 +158,28 @@ Release: the store version in review (3.2.1) still locks sensitive questions and
 data-use answers describe that. When shipping 3.3.0, update the privacy policy gist from `PRIVACY.md`, paste the new
 description from `store/LISTING.md`, and upload the new screenshots.
 
+### 3.4.0: fewer tokens for the chat AI, more filled with no AI, Round 2 fixes
+
+* **Chat link replies (Track A).** `pageView` sends only open questions by default (counts for the rest), the posting
+  start only while something is open, compact JSON and a slimmer tool list: the token meter (`npm run test:tokens`)
+  went from about 10,800 to 5,200 tokens for the same job. `next_page` waits for the page to change and returns the
+  new page. Answers waiting for approval survive closing the panel (`chrome.storage.session.pendingReview`, kept for the
+  tab they were made on).
+* **Filled from My info with no AI (Track B).** Country / dial codes, education dates, availability windows,
+  sponsorship and work-authorization variants, whole-word option matching, react-select and checkbox-group options.
+  Sample data (the demo person) is never used on a real site.
+* **Round 2 fixes.** `chooseNext` (`content.ts`) is the one check behind both pressing Next and showing "Next page": a
+  same-label twin that doesn't send the form is preferred, final-page headings stop it, a Next link beside a
+  form-sending button makes it refuse. A visible wrapper standing in for a hidden input keeps that input's secrecy;
+  CSS, image-alt and slotted secret labels lock the field. Typed boxes in an invisible container (honeypots) are not
+  sensed; hidden text is not context or page text. Contact redaction covers options, split text, bare domains and the
+  Gemini request. Tag boxes and multi-select dropdowns are verified against what was asked. Chat calls scan the tab in
+  front; overlapping answers report "replaced"; the link fails calls of a closed panel within 6 s; the popup doesn't
+  run the link.
+
+Release: no listing, privacy or permission changes. Upload `dist/smartfill-3.4.0.zip`, and reinstall the `chat-link`
+folder in Claude Desktop (the helper changed).
+
 ### Security status against SECURITY_RESEARCH.md
 
 | Item | Status |
