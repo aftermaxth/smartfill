@@ -252,6 +252,22 @@ export function signatureOf(ir: Pick<FieldIR, 'kind' | 'label' | 'prefix' | 'suf
   return `${ir.kind}:${pre}|${cleanLabel}|${suf}`;
 }
 
+/**
+ * Wait. Chrome slows the timers of a page nobody can see (its window is covered, or its tab is behind another) to
+ * one a second, and after five minutes to one a minute, so there the wait goes by the clock instead.
+ */
+export async function nap(ms: number): Promise<void> {
+  if (typeof document === 'undefined' || !document.hidden) return new Promise((r) => setTimeout(r, ms));
+  const { port1, port2 } = new MessageChannel();
+  for (const end = performance.now() + ms; performance.now() < end; ) {
+    await new Promise((r) => {
+      port1.onmessage = r;
+      port2.postMessage(0);
+    });
+  }
+  port1.close();
+}
+
 export const memoryKey = (origin: string, sig: string): string => `${origin}::${sig}`;
 
 /**

@@ -1,4 +1,4 @@
-import { HINT_ONLY_RE, cleanText, ctaRole, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
+import { nap, HINT_ONLY_RE, cleanText, ctaRole, norm, PROTECTED_RE, sendsForm, signatureOf, SUBMIT_CTA_RE } from './shared.ts';
 import type { CtaState, FieldIR, FieldKind, ScanSnapshot } from './types.ts';
 
 export const MATH_WRAPPER_SEL =
@@ -898,7 +898,7 @@ export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
     const before = new Set(queryAllDeep(COMBO_OPTION_SEL).filter(isBoxVisible));
     const shown = () => queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !before.has(o));
     const wait = async (ms: number, done: () => boolean) => {
-      for (const end = performance.now() + ms; performance.now() < end && !done(); ) await new Promise((r) => setTimeout(r, 15));
+      for (const end = performance.now() + ms; performance.now() < end && !done(); ) await nap(15);
       return done();
     };
     const key = (k: string) => {

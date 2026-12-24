@@ -1,5 +1,5 @@
 import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
-import { norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
+import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
 /** Clicks for filling only: never the page's own Submit / Apply / Next button, whatever a value says. */
@@ -15,7 +15,7 @@ function safeClick(el: HTMLElement): void {
 const BRIDGE_EVENT = '__sf_bridge_req__';
 const BRIDGE_RES_ATTR = 'data-sf-bridge-res';
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const sleep = nap;
 
 function callBridge(
   el: Element,
@@ -163,7 +163,6 @@ function waitForOptionList(
       if (done) return;
       done = true;
       obs.disconnect();
-      clearTimeout(timer);
       resolve(opts);
     };
     const obs = new MutationObserver(() => {
@@ -171,7 +170,11 @@ function waitForOptionList(
       if (hasAny(opts)) finish(opts);
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
-    const timer = setTimeout(() => finish(readNow()), timeoutMs);
+    // Not one long wait: in a page nobody can see, that would keep the clock busy after the list has come.
+    void (async () => {
+      for (const end = performance.now() + timeoutMs; !done && performance.now() < end; ) await nap(Math.min(50, timeoutMs));
+      if (!done) finish(readNow());
+    })();
   });
 }
 

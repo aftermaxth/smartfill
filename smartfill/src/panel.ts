@@ -3,6 +3,7 @@ import {
   applyTab,
   attachFileTab,
   clearTab,
+  DEV_BUILD,
   geminiEndpoint,
   highlightField,
   inspectTab,
@@ -14,7 +15,7 @@ import {
 } from './engine.ts';
 import { effectiveConfig, looksLikeSample, missingProfileFields, PROFILE_FIELDS, profileIsEmpty } from './profile.ts';
 import { buildFillPlan } from './resolve.ts';
-import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, needsOwner, postingOnly, remapFieldIds } from './shared.ts';
+import { assertFreeTierModel, checkProposal, cleanText, contextBeyond, DATE_PART_RE, isCountryList, isResumeField, nap, needsOwner, postingOnly, remapFieldIds } from './shared.ts';
 import type { AiConfig, Config, FieldIR, FillOutcome, FillPlanItem, ResumeFile, SiteMemoryMap } from './types.ts';
 
 /* =========================================================================
@@ -50,7 +51,11 @@ let resume: ResumeFile | null = null;
 /** How attaching the resume went, per page address, so one page never gets it twice. */
 const resumeDone = new Map<string, { ok: boolean; reason?: string }>();
 /** The page the chat AI last read: answers it sends without a review may only go there. */
-let chatSeen: { tabId: number; pageId: string; sigs: Map<string, string> } | null = null;
+let chatSeen: { tabId: number; pageId: string; fields: { id: string; signature: string }[] } | null = null;
+/** The tab the chat AI opened by address: it goes on there even if the user looks at another tab meanwhile. */
+let chatTab: number | undefined;
+/** My info going in while the chat AI writes its answers. */
+let prefill: Promise<void> | null = null;
 
 /**
  * Field ids are positions on the page, so a question that appears or goes away (a Yes that opens a
@@ -1290,7 +1295,7 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   chatSeen = currentScan && {
     tabId: currentScan.tabId,
     pageId: currentScan.pageId,
-    sigs: new Map(currentScan.fields.map((f) => [f.id, f.signature])),
+    fields: currentScan.fields.map((f) => ({ id: f.id, signature: f.signature })),
   };
   const out: Record<string, unknown> = {};
   if (opts.all) out.questions = rows.filter((r) => r.state !== 'yours').map((r) => questionFor(r, true));
@@ -1338,12 +1343,93 @@ async function pageView(opts: { all?: boolean; posting?: boolean; text?: boolean
   return out;
 }
 
+/** Job sites the chat AI may open a page on. `form`: the form is a page of its own, at this address below the posting. */
+const JOB_SITES: { host: RegExp; form?: string }[] = [
+  { host: /^jobs(\.eu)?\.lever\.co$/, form: '/apply' },
+  { host: /^jobs\.ashbyhq\.com$/, form: '/application' },
+  { host: /^(job-)?boards(\.eu)?\.greenhouse\.io$/ },
+  { host: /\.myworkdayjobs\.com$/ },
+  { host: /^jobs\.smartrecruiters\.com$/ },
+  { host: /\.icims\.com$/ },
+];
+
+/** The posting an address belongs to: the same for the posting and its form. */
+function postingUrl(url: string): string {
+  const u = new URL(url);
+  return u.origin + u.pathname.replace(/\/+$/, '').replace(/\/(apply|application)$/, '');
+}
+/** Some boards name the job after the "?" only. */
+const jobKey = (url: string) => `${postingUrl(url)}|${new URL(url).searchParams.get('token') ?? new URL(url).searchParams.get('gh_jid') ?? ''}`;
+
+async function pageLoaded(tabId: number, at: (url: string) => boolean): Promise<void> {
+  for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === 'complete' && at(t.url ?? '')) return;
+  }
+}
+
+/**
+ * Chat AI: bring one application to the front, by the address of its posting or form. A tab that is open already is
+ * used as it is. Opening a new one takes the user's "fill without asking", a known job site and an address without a
+ * query, so a page's text cannot make the AI carry anything out in it. Returns why it could not, or ''.
+ */
+async function openApplication(raw: string): Promise<string> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return 'that is not a web address';
+  }
+  const base = postingUrl(raw);
+  const local = DEV_BUILD && url.hostname === '127.0.0.1';
+  const site = local ? { form: '/apply' } : JOB_SITES.find((s) => s.host.test(url.hostname));
+  const open = (await chrome.tabs.query({ currentWindow: true }))
+    .filter((t) => /^https?:/.test(t.url ?? '') && jobKey(t.url!) === jobKey(raw))
+    .sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  let id = open[0]?.id;
+  if (id !== undefined) await chrome.tabs.update(id, { active: true });
+  else {
+    if (!cfg.autoChat) return 'it is not open in Chrome. Ask the user to open it';
+    if (!site || url.search || (url.protocol !== 'https:' && !local)) return 'SmartFill opens only plain addresses on known job sites. Ask the user to open it';
+    id = (await chrome.tabs.create({ url: base, active: true })).id!;
+    await pageLoaded(id, (u) => u !== '' && u !== 'about:blank');
+  }
+  const here = (await chrome.tabs.get(id)).url ?? '';
+  if (site?.form && cfg.autoChat && here.startsWith(base) && !new URL(here).pathname.replace(/\/+$/, '').endsWith(site.form)) {
+    // The posting's text is read on the way: its form does not repeat it. Some sites draw it late.
+    lastPosting = null;
+    for (const end = Date.now() + 5000; Date.now() < end && !lastPosting; await sleep(200)) await rememberPosting(id);
+    await chrome.tabs.update(id, { url: base + site.form });
+    await pageLoaded(id, (u) => u.startsWith(base + site.form));
+  }
+  for (const end = Date.now() + 8000; Date.now() < end; await sleep(250)) {
+    await scan(id);
+    if ((currentScan?.fields.length ?? 0) >= 3) break;
+  }
+  return '';
+}
+
 async function linkRead(args: Record<string, unknown> = {}): Promise<unknown> {
-  // The chat AI works on the application the panel is showing (the panel follows the active tab).
-  await scan(currentScan?.tabId);
+  await prefill;
+  const url = typeof args.url === 'string' ? args.url.trim() : '';
+  if (url) {
+    const why = await withBusy('go', 'Your chat AI is opening an application...', () => openApplication(url));
+    if (why) return { status: `not opened: ${why}.` };
+  } else {
+    // The chat AI works on the application the panel is showing (the panel follows the active tab).
+    await scan(currentScan?.tabId);
+  }
   if (!currentScan) throw new Error('No application page is open in Chrome.');
+  chatTab = url && cfg.autoChat ? currentScan.tabId : undefined;
   setStatus('Your chat AI is reading this application.', 'info');
-  return pageView({ all: args.all === true, posting: args.posting === true });
+  const view = await pageView({ all: args.all === true, posting: args.posting === true });
+  if (url && !currentScan.fields.length) view.note = 'No application form here: the job may be closed.';
+  // Asked for by address, with the user's leave to fill: My info goes in while the chat AI writes its answers.
+  if (chatTab !== undefined && classify().some((r) => r.state === 'ready')) {
+    view.status = 'My info is being filled now: send your answers when they are ready';
+    prefill = withBusy('go', 'Filling your saved info...', async () => void (await run(false))).finally(() => (prefill = null));
+  }
+  return view;
 }
 
 /** Check proposed answers: exact ids of open questions only, each value valid for its field. */
@@ -1442,17 +1528,26 @@ function stageForLater(staged: Promise<ReviewDecision>, ids: string[]): void {
  * still wait for the user; and nothing is remembered for later forms, since nobody has read it yet.
  */
 async function linkFillNow(args: Record<string, unknown>): Promise<unknown> {
-  await scan();
+  await prefill;
+  await scan(chatTab);
   const wrong = notTheReadPage();
   if (wrong) return { status: `nothing filled: ${wrong}`, note: 'Read the application again.' };
-  const { accepted, results } = checkAnswers(args.answers);
+  // Questions that came or went since the read renumbered the rest: each answer goes to the question it was for.
+  const seen = new Set(chatSeen!.fields.map((f) => f.id));
+  const at = remapFieldIds(chatSeen!.fields, currentScan!.fields);
+  const changed: Record<string, string>[] = [];
+  const answers = (Array.isArray(args.answers) ? args.answers.slice(0, 100) : []).flatMap((a: { id?: unknown }) => {
+    const id = typeof a?.id === 'string' ? a.id : '';
+    if (!seen.has(id) || at.has(id)) return [{ ...a, id: at.get(id) ?? '' }];
+    changed.push({ id, result: 'refused: this question changed since you read it' });
+    return [];
+  });
+  const { accepted, results } = checkAnswers(answers);
+  results.push(...changed);
   const byId = new Map(currentScan!.fields.map((f) => [f.id, f]));
   const now: ReviewItem[] = [];
   const held: ReviewItem[] = [];
-  for (const it of accepted) {
-    if (chatSeen!.sigs.get(it.fieldId!) !== it.signature) results.push({ id: it.fieldId!, result: 'refused: this question changed since you read it' });
-    else (needsOwner(byId.get(it.fieldId!)!) ? held : now).push(it);
-  }
+  for (const it of accepted) (needsOwner(byId.get(it.fieldId!)!) ? held : now).push(it);
   let moved: Map<string, string> | undefined;
   let filled = 0;
   if (now.length || classify().some((r) => r.state === 'ready')) {
@@ -1515,7 +1610,7 @@ function pageKey(): string {
   return `${currentScan.pageId}|${currentScan.fields.map((f) => `${f.id}:${f.signature}`).join(',')}`;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = nap;
 const NEXT_WAIT_MS = 6000;
 
 /**
@@ -1529,7 +1624,8 @@ async function linkNext(): Promise<unknown> {
 
 /** Without approvals nobody presses "Fill" either: put in what My info covers before leaving the page. */
 async function linkNextNow(): Promise<unknown> {
-  await scan();
+  await prefill;
+  await scan(chatTab);
   const wrong = notTheReadPage();
   if (wrong) return { result: `refused: ${wrong}`, note: 'Read the application again.' };
   if (review) return { result: 'refused: answers on this page are waiting for the user in the SmartFill panel' };
@@ -1541,7 +1637,7 @@ async function linkNextNow(): Promise<unknown> {
 }
 
 async function pressAndRead(): Promise<unknown> {
-  await scan(); // the tab in front of the user now
+  await scan(cfg.autoChat ? chatTab : undefined); // otherwise the tab in front of the user now
   const tabId = currentScan?.tabId;
   const before = pageKey();
   const r = await nextPageTab(tabId);

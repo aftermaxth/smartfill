@@ -345,7 +345,8 @@ export async function pageTextTab(tabId?: number): Promise<{ title: string; url:
 export async function attachFileTab(tabId: number, field: FieldIR, file: ResumeFile): Promise<{ ok: boolean; reason?: string }> {
   const rawId = field.id.slice(field.id.indexOf(':') + 1);
   const msg = { type: 'smartfill-attach', fieldId: rawId, signature: field.signature, file };
-  return (await sendToFrame<{ ok: boolean; reason?: string }>(tabId, field.frameId ?? 0, msg, 8000)) ?? { ok: false, reason: 'the page did not answer' };
+  // Longer than the page script waits for the site to read the file.
+  return (await sendToFrame<{ ok: boolean; reason?: string }>(tabId, field.frameId ?? 0, msg, 20000)) ?? { ok: false, reason: 'the page did not answer' };
 }
 
 /** Press the form's Next / Continue button (never a final Submit). Top frame first, then frames. */
@@ -420,7 +421,7 @@ const AI_MATCH_SCHEMA = {
 };
 
 /** Development builds may point Gemini at a local test server; release builds never can. */
-const DEV_BUILD = typeof __SF_DEV__ !== 'undefined' && __SF_DEV__;
+export const DEV_BUILD = typeof __SF_DEV__ !== 'undefined' && __SF_DEV__;
 const LOCAL_TEST_ENDPOINT_RE = /^http:\/\/(127\.0\.0\.1|localhost):\d+\//i;
 
 export function geminiEndpoint(custom?: string): string {

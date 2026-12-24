@@ -485,6 +485,7 @@ const TOOLS = [
       properties: {
         all: { type: 'boolean', description: 'Every question, with status.' },
         posting: { type: 'boolean', description: 'Up to 8,000 characters of page text.' },
+        url: { type: 'string', maxLength: 500, description: 'Open this posting or form first and start on it.' },
       },
       additionalProperties: false,
     },

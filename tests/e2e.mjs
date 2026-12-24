@@ -91,11 +91,24 @@ function startServers() {
 
   const srvA = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
-    const name = u.pathname.replace(/^\//, '') || 'torture-spa.html';
+    // A job site: the posting, and its form on a page of its own that asks one more question once it is being filled.
+    if (u.pathname === '/acme/robot-test') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<title>Robot Test Intern</title><h1>Robot Test Intern</h1><p>${'You will test walking robots on the gravel track. '.repeat(20)}</p><a href="/acme/robot-test/apply">Apply</a>`);
+      return;
+    }
+    const isForm = u.pathname === '/acme/robot-test/apply';
+    const name = isForm ? 'resume-parser.html' : u.pathname.replace(/^\//, '') || 'torture-spa.html';
     const filePath = resolve(FIX_DIR, name);
     try {
       let html = readFileSync(filePath, 'utf8');
       html = html.replace(/__ORIGIN_B__/g, `http://127.0.0.1:${portB}`);
+      if (isForm) {
+        html = html.replace('</body>', `<script>document.getElementById('email').addEventListener('change', () => {
+          if (document.getElementById('extra')) return;
+          document.getElementById('org').closest('.q').insertAdjacentHTML('beforebegin', '<div class="q"><label for="extra">Favorite sensor</label><input id="extra"></div>');
+        });</script></body>`);
+      }
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end(html);
     } catch {
@@ -1378,6 +1391,49 @@ async function run() {
       assert.equal(await page.locator('#late').inputValue(), 'Referral');
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('input:checked')].map((x) => x.id || x.value)), ['Friend', 'r-1', 'c-0', 'c-1']);
       assert.equal(await page.evaluate(() => window.__submitted), 0);
+      // By address: the posting is opened and read, its form comes up, and My info goes in while the AI still writes.
+      const posting = `${originA}/acme/robot-test`;
+      const jobTabs = () => ctx.pages().filter((p) => p.url().startsWith(posting));
+      const opened = await tool('smartfill_read_application', { url: posting });
+      assert.match(opened.status ?? '', /^My info is being filled now/, JSON.stringify(opened));
+      assert.match(JSON.stringify(opened), /gravel track/, 'the text of the posting comes with its form');
+      assert.equal(jobTabs().length, 1);
+      const job = jobTabs()[0];
+      assert.equal(job.url(), `${posting}/apply`);
+      // The user looks at another tab meanwhile, and the form grows a question: the answers still go where they belong.
+      await page.bringToFront();
+      const byUrl = await tool('smartfill_fill_answers', {
+        answers: [
+          { id: idIn(opened, /excites you/), answer: 'The gravel track.' },
+          { id: idIn(opened, /team size/), answer: '7' },
+        ],
+      });
+      assert.equal(byUrl.your_answers_filled, 2, JSON.stringify(byUrl));
+      assert.ok(byUrl.questions.some((q) => /Favorite sensor/.test(q.question)), JSON.stringify(byUrl));
+      assert.deepEqual(
+        await job.evaluate(() => ['why', 'team', 'extra', 'name', 'gen'].map((i) => document.getElementById(i).value)),
+        ['The gravel track.', '7', '', 'Ada Lovelace', '']
+      );
+      assert.deepEqual(await job.evaluate(() => [window.__uploads.length, window.__submitted]), [1, 0]);
+      assert.equal(await page.locator('#late').inputValue(), 'Referral', 'the tab in front is left alone');
+      // Asked for again, the same tab is used. Other sites and addresses that carry data are not opened.
+      await tool('smartfill_read_application', { url: posting });
+      assert.equal(jobTabs().length, 1);
+      const tabsBefore = ctx.pages().length;
+      for (const url of [`${posting}2?note=hello`, 'https://example.com/jobs/1', 'http://jobs.lever.co/acme/1', 'javascript:alert(1)', 'not an address']) {
+        assert.match((await tool('smartfill_read_application', { url })).status ?? '', /^not opened/, url);
+      }
+      await job.close();
+      await page.bringToFront();
+      await panel.locator('#info-btn').click();
+      await panel.locator('#auto-chat').uncheck();
+      await panel.locator('#done-btn').click();
+      assert.match((await tool('smartfill_read_application', { url: posting })).status ?? '', /^not opened: it is not open in Chrome/);
+      assert.equal(ctx.pages().length, tabsBefore - 1, 'nothing was opened');
+      await panel.locator('#info-btn').click();
+      await panel.locator('#auto-chat').check();
+      await panel.locator('#done-btn').click();
+      pass('Test 10c: Opening an application by address, and filling My info while the AI writes');
       // The switch and the resume are the user's: pasted rules cannot turn the switch on.
       await page.bringToFront();
       await panel.locator('#info-btn').click();

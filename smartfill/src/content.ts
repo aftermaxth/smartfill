@@ -1,6 +1,6 @@
 import { applyDriver } from './drivers.ts';
 import { COOKIE_RE, inspectDom, readSlowLists, sensePage, type SenseResult } from './sense.ts';
-import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep, remapFieldIds } from './shared.ts';
+import { cleanText, ctaRole, looksLikeEarlierStep, looksLikeFinalHeading, looksLikeLastStep, nap, remapFieldIds } from './shared.ts';
 
 const SKIP_TEXT_IN = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'OPTION', 'SVG', 'IFRAME']);
 
@@ -315,6 +315,9 @@ import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './type
     dt.items.add(new File([bytes], file.name, { type: file.type }));
     const shown = () => (document.body?.innerText ?? '').includes(file.name);
     const before = shown();
+    // "Analyzing resume...": what the site types into the form comes after this goes away.
+    const reading = () => (document.body?.innerText ?? '').split('\n').filter((l) => /^\s*(analy[sz]ing|parsing|reading|uploading|processing|scanning)\b[^.…]{0,40}(\.{1,3}|…)?\s*$/i.test(l)).length;
+    const readingBefore = reading();
     window.addEventListener('submit', blockSubmit, true);
     internalWriteDepth++;
     try {
@@ -323,8 +326,9 @@ import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './type
       el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       const started = performance.now();
       for (;;) {
-        await new Promise((r) => setTimeout(r, 150));
+        await nap(150);
         const waited = performance.now() - started;
+        if (waited < 12000 && reading() > readingBefore) continue;
         const kept = el.isConnected && Boolean(el.files?.length);
         if ((!before && shown()) || (kept && waited > 1000)) {
           setOutline(hit.anchor, '2px solid #2e9e5b');
