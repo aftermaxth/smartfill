@@ -102,6 +102,12 @@ function startServers() {
       res.end('<title>Jobs</title><h1>Job not found</h1><p>The job you requested was not found.</p>');
       return;
     }
+    // A posting whose site sends the tab on to the company's own page.
+    if (u.pathname === '/acme/moved-1') {
+      res.writeHead(302, { Location: '/careers/1?gh_jid=1' });
+      res.end();
+      return;
+    }
     // More of them, to fill several at once.
     const many = /^\/acme\/many-(\d)(\/apply)?$/.exec(u.pathname);
     if (many && !many[2]) {
@@ -110,7 +116,7 @@ function startServers() {
       return;
     }
     const isForm = u.pathname === '/acme/robot-test/apply';
-    const name = many ? 'several.html' : isForm ? 'resume-parser.html' : u.pathname.replace(/^\//, '') || 'torture-spa.html';
+    const name = many || u.pathname === '/careers/1' ? 'several.html' : isForm ? 'resume-parser.html' : u.pathname.replace(/^\//, '') || 'torture-spa.html';
     const filePath = resolve(FIX_DIR, name);
     try {
       let html = readFileSync(filePath, 'utf8');
@@ -417,6 +423,18 @@ async function run() {
     }
 
     if (PART === 'pages2') {
+    // === TEST 3b: a school the site looks up while its first list still shows, and dates titled around their two lists ===
+    await page.goto(`${originA}/school-lists.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await setPanelConfig({ vars: {}, rules: [], profile: { fullName: 'Ada Lovelace', school: 'Stevens Institute of Technology', startDate: '2027-05-18', endDate: '2027-08-09', eduStartDate: '2025-09-01', eduEndDate: '2029-05-15' } });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 6);
+    await panel.locator('#go').click();
+    await page.waitForFunction(() => document.querySelector('.select__single-value').textContent === 'Stevens Institute of Technology', null, { timeout: 15000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('select')].every((x) => x.value), null, { timeout: 15000 });
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('select')].map((x) => x.value)), ['September', '2025', 'May', '2029'], 'the dates of the education, not of the job');
+    pass('Test 3b: School looked up late, and education dates titled around their lists');
+
     // === TEST 4: Gemini Interactions API + General Input List + Protected-Field Zero-Leak Boundary ===
     await page.setContent(`
       <form>
@@ -1537,6 +1555,22 @@ async function run() {
       await panel.locator('#auto-chat').check();
       await panel.locator('#done-btn').click();
       pass('Test 10d: Several applications at once (letters, late lists, country list, cover letter, repeated answers)');
+      // The site sent the tab on to another address: asked for again, the same tab is used and keeps what is in it.
+      await page.bringToFront();
+      const moved = `${originA}/acme/moved-1`;
+      const first = (await tool('smartfill_read_application', { urls: [moved] })).applications[0];
+      await tool('smartfill_fill_answers', { answers: [{ id: idIn(first, /^What about robots/), answer: 'Robots on the move.' }] });
+      const open = ctx.pages().length;
+      const reread = (await tool('smartfill_read_application', { urls: [moved], all: true })).applications[0];
+      assert.equal(reread.app, first.app, JSON.stringify(reread));
+      assert.equal(ctx.pages().length, open, 'no second tab for the same application');
+      const movedTab = ctx.pages().find((p) => p.url().includes('/careers/1'));
+      assert.equal(await movedTab.locator('#why').inputValue(), 'Robots on the move.');
+      await movedTab.close();
+      assert.ok((await tool('smartfill_read_application', { urls: [moved] })).applications[0].app, 'closed: opened again');
+      await ctx.pages().find((p) => p.url().includes('/careers/1')).close();
+      await page.bringToFront();
+      pass('Test 10e: A posting that moved to another address is read again in the tab it has');
       // The switch and the resume are the user's: pasted rules cannot turn the switch on.
       await page.bringToFront();
       await panel.locator('#info-btn').click();

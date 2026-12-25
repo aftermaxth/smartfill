@@ -148,10 +148,13 @@ function comboOptionsIn(scopeRoot?: Element | null): Element[] {
 
 const TYPEAHEAD_MS = 3000;
 
+const listText = (opts: Element[]): string => opts.map((o) => norm(o.textContent)).join('|');
+
 function waitForOptionList(
   want: string,
   scopeContainer?: Element | null,
-  timeoutMs = 700
+  timeoutMs = 700,
+  stale?: string
 ): Promise<Element[]> {
   const readNow = (): Element[] => {
     const scoped = scopeContainer ? visibleComboOptions(scopeContainer) : [];
@@ -164,7 +167,8 @@ function waitForOptionList(
       opts.map((o) => norm(o.textContent)),
       want
     );
-    return 'index' in hit || opts.length > 0;
+    // The list from before the typing says nothing about what the site finds.
+    return 'index' in hit || listText(opts) !== stale;
   };
 
   const immediate = readNow();
@@ -400,13 +404,15 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
   }
 
   if (inner) {
+    // Only the start of a long list was there (schools): the site looks up the rest while the old list is still showing.
+    const stale = opts.length ? listText(opts) : undefined;
     setNativeValue(inner, val);
     if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
     // A type-ahead (city, school) often asks a server for its list: that takes longer than opening a menu.
     const typeahead = /list|both/.test(inner.getAttribute('aria-autocomplete') ?? '') && !f.ir.options?.length;
     // Some keep only suggestions with the very words typed: "Hoboken, NJ" hides "Hoboken, New Jersey, United States".
     const city = typeahead ? /^([^,]{3,}),\s*\S/.exec(val)?.[1] : undefined;
-    let waited = await waitForOptionList(val, scopeContainer, typeahead ? (city ? 1500 : TYPEAHEAD_MS) : undefined);
+    let waited = await waitForOptionList(val, scopeContainer, typeahead ? (city ? 1500 : TYPEAHEAD_MS) : stale ? TYPEAHEAD_MS : undefined, stale);
     if (city && !waited.length) {
       setNativeValue(inner, city);
       waited = await waitForOptionList(val, scopeContainer, TYPEAHEAD_MS);

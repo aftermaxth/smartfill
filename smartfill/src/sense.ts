@@ -180,6 +180,21 @@ function sectionHeading(anchor: Element): string {
   return '';
 }
 
+/** One title over a month list and a year list, by a <label for> the box around both (Ashby education): "Start Date month". */
+function datePartTitle(el: Element): string {
+  if (!(el instanceof HTMLSelectElement)) return '';
+  const root = el.getRootNode() as Document | ShadowRoot;
+  let box: Element | null = el.parentElement;
+  for (let i = 0; i < 4 && box; i++, box = box.parentElement) {
+    const title = box.id ? norm(root.querySelector(`label[for="${CSS.escape(box.id)}"]`)?.textContent) : '';
+    if (!title) continue;
+    const texts = [...el.options].map((o) => norm(o.text));
+    const part = texts.includes('January') ? 'month' : texts.some((t) => /^(19|20)\d\d$/.test(t)) ? 'year' : '';
+    return part && box.querySelectorAll('select').length <= 3 ? `${title.replace(/\s*\*$/, '')} ${part}` : '';
+  }
+  return '';
+}
+
 function singleQuestionHeading(anchor: Element, ownEls: Element[]): string {
   const own = new Set(ownEls);
   let cur: Element | null = anchor.parentElement;
@@ -1289,6 +1304,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
           : secHead
         : rawPrompt;
     let human = parts.human;
+    const datePart = human.length ? '' : datePartTitle(el);
+    if (datePart) human = [datePart];
     // "X = [box] ohm" already says what goes in the box: the words beside it win over a heading above.
     if (human.every((x) => HINT_ONLY_RE.test(x)) && (human.length || isGroup || !prefix)) {
       const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [el]);

@@ -1509,6 +1509,9 @@ async function pageLoaded(tabId: number, at: (url: string) => boolean): Promise<
  * used as it is. Opening a new one takes the user's "fill without asking", a known job site and an address without a
  * query, so a page's text cannot make the AI carry anything out in it. Returns why it could not, or ''.
  */
+/** Where an address led when its site sent the tab on to another one (a job board to the company's own page). */
+const landed = new Map<string, { tab: number; key: string }>();
+
 async function openApplication(raw: string): Promise<string> {
   let url: URL;
   try {
@@ -1523,6 +1526,12 @@ async function openApplication(raw: string): Promise<string> {
     .filter((t) => /^https?:/.test(t.url ?? '') && jobKey(t.url!) === jobKey(raw))
     .sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
   let id = open[0]?.id;
+  // Opened before, and now under another address: opening it again would load a new form and lose what is filled in.
+  const was = id === undefined ? landed.get(jobKey(raw)) : undefined;
+  if (was) {
+    const tab = await chrome.tabs.get(was.tab).catch(() => null);
+    if (/^https?:/.test(tab?.url ?? '') && jobKey(tab!.url!) === was.key) id = was.tab;
+  }
   if (id !== undefined) {
     if (!WORKER) await chrome.tabs.update(id, { active: true });
   }
@@ -1543,7 +1552,10 @@ async function openApplication(raw: string): Promise<string> {
     await chrome.tabs.update(id, { url: base + site.form });
     await pageLoaded(id, (u) => u.startsWith(base + site.form));
   }
-  return readyForm(id, base);
+  const why = await readyForm(id, base);
+  const end = (await chrome.tabs.get(id)).url ?? '';
+  if (!why && /^https?:/.test(end) && jobKey(end) !== jobKey(raw)) landed.set(jobKey(raw), { tab: id, key: jobKey(end) });
+  return why;
 }
 
 /** Wait until the form and the choices of its dropdowns are there. Returns why it is not, or ''. */

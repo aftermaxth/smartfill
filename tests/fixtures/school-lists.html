@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>School lists</title>
+  <style>.q { margin: 12px; width: 420px } .menu { position: absolute; background: #fff; border: 1px solid #888; max-height: 200px; overflow: auto } .select__control { border: 1px solid #888 }</style>
+</head>
+<body>
+  <!-- A school list that opens with the start of the alphabet and keeps showing it until the site has looked up what was
+       typed, and two dates under one title each, the title pointing at the box around the month and the year. -->
+  <form id="f">
+    <div class="q"><label for="name">Full name</label><input id="name"></div>
+    <div class="q"><div class="select__container"><label for="school">School*</label><div class="select__control"><div class="select__single-value"></div><input id="school" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-required="true"></div></div></div>
+    <div class="q"><label for="edu-start">Start Date</label><div id="edu-start"><div><select class="m"></select></div><div><select class="y"></select></div></div></div>
+    <div class="q"><label for="edu-end">End Date</label><div id="edu-end"><div><select class="m"></select></div><div><select class="y"></select></div></div></div>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    const FIRST = Array.from({ length: 250 }, (_, i) => `Aardvark College ${i + 1}`);
+    const box = document.getElementById('school');
+    let menu = null;
+    let timer;
+    const close = () => { clearTimeout(timer); menu?.remove(); menu = null; box.setAttribute('aria-expanded', 'false'); };
+    const show = (items) => {
+      menu?.remove();
+      menu = document.createElement('div');
+      menu.className = 'menu select__menu';
+      menu.setAttribute('role', 'listbox');
+      menu.append(...items.map((t) => {
+        const o = document.createElement('div');
+        o.className = 'select__option';
+        o.setAttribute('role', 'option');
+        o.textContent = t;
+        o.addEventListener('click', () => { document.querySelector('.select__single-value').textContent = t; box.value = ''; close(); });
+        return o;
+      }));
+      box.closest('.select__container').append(menu);
+      box.setAttribute('aria-expanded', 'true');
+    };
+    box.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' && !menu) show(FIRST); if (e.key === 'Escape') close(); });
+    box.addEventListener('blur', close);
+    box.addEventListener('input', () => {
+      clearTimeout(timer);
+      const want = box.value.toLowerCase();
+      if (want) timer = setTimeout(() => show([...FIRST, 'Stevens Institute of Technology'].filter((t) => t.toLowerCase().includes(want))), 900);
+    });
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    for (const s of document.querySelectorAll('.m')) s.innerHTML = '<option value="">Month</option>' + months.map((m) => `<option>${m}</option>`).join('');
+    for (const s of document.querySelectorAll('.y')) s.innerHTML = '<option value="">Year</option>' + Array.from({ length: 20 }, (_, i) => `<option>${2015 + i}</option>`).join('');
+  </script>
+</body>
+</html>
