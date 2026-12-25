@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Virtualized Dropdown Lists</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; }
+    .field { margin: 20px 0; position: relative; width: 320px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .combo-btn, .combo-input {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid #888;
+      border-radius: 4px;
+      background: #fff;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .v-menu {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      height: 240px;
+      overflow-y: auto;
+      background: #fff;
+      border: 1px solid #555;
+      z-index: 100;
+    }
+    .v-spacer { position: relative; width: 100%; }
+    .v-option {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 30px;
+      line-height: 30px;
+      padding: 0 10px;
+      box-sizing: border-box;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .v-option:hover { background: #eef2ff; }
+  </style>
+</head>
+<body>
+  <h1>Virtualized Dropdown Application</h1>
+  <form id="f" onsubmit="return false">
+    <!-- 1. Non-searchable virtualized country listbox (240 items, ~10 rendered at a time) -->
+    <div class="field">
+      <label id="lbl-country-ns" for="country-ns">Residence country</label>
+      <button
+        id="country-ns"
+        type="button"
+        class="combo-btn"
+        role="combobox"
+        aria-labelledby="lbl-country-ns"
+        aria-haspopup="listbox"
+        aria-controls="lb-country-ns"
+        aria-expanded="false"
+      >Select country...</button>
+    </div>
+
+    <!-- 2. Searchable virtualized country listbox (240 items, ~10 rendered at a time) -->
+    <div class="field">
+      <label id="lbl-country-s" for="country-s">Country</label>
+      <input
+        id="country-s"
+        type="text"
+        class="combo-input"
+        role="combobox"
+        aria-labelledby="lbl-country-s"
+        aria-haspopup="listbox"
+        aria-autocomplete="list"
+        aria-controls="lb-country-s"
+        aria-expanded="false"
+        placeholder="Search country..."
+      >
+    </div>
+
+    <!-- 3. Searchable virtualized school listbox (240 items, ~10 rendered at a time) -->
+    <div class="field">
+      <label id="lbl-school-v" for="school-v">School</label>
+      <input
+        id="school-v"
+        type="text"
+        class="combo-input"
+        role="combobox"
+        aria-labelledby="lbl-school-v"
+        aria-haspopup="listbox"
+        aria-autocomplete="list"
+        aria-controls="lb-school-v"
+        aria-expanded="false"
+        placeholder="Search school..."
+      >
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    const ROW_H = 30;
+    const VIEW_H = 240;
+    const OVERSCAN = 1;
+
+    const COUNTRIES = [
+      ...Array.from({ length: 220 }, (_, i) => `Country ${String(i + 1).padStart(3, '0')}`),
+      'United Kingdom',
+      'United States',
+      'Uruguay',
+      'Uzbekistan',
+      ...Array.from({ length: 16 }, (_, i) => `Zeta Nation ${i + 1}`),
+    ];
+    COUNTRIES[0] = 'Afghanistan';
+    COUNTRIES[1] = 'Albania';
+    COUNTRIES[2] = 'Algeria';
+    COUNTRIES[30] = 'Canada';
+    COUNTRIES[60] = 'France';
+
+    const SCHOOLS = [
+      ...Array.from({ length: 210 }, (_, i) => `Academy ${String(i + 1).padStart(3, '0')}`),
+      'Stevens Institute of Technology',
+      ...Array.from({ length: 29 }, (_, i) => `Westridge College ${i + 1}`),
+    ];
+
+    function mountVirtualCombo({ id, lbId, items, searchable, setSizeAria = true }) {
+      const trigger = document.getElementById(id);
+      const host = trigger.parentElement;
+      let menu = null;
+      let filtered = items;
+
+      const renderWindow = () => {
+        if (!menu) return;
+        const spacer = menu.firstElementChild;
+        spacer.style.height = `${filtered.length * ROW_H}px`;
+        spacer.innerHTML = '';
+        const start = Math.max(0, Math.floor(menu.scrollTop / ROW_H) - OVERSCAN);
+        const end = Math.min(filtered.length, Math.ceil((menu.scrollTop + VIEW_H) / ROW_H) + OVERSCAN);
+        for (let i = start; i < end; i++) {
+          const text = filtered[i];
+          const opt = document.createElement('div');
+          opt.className = 'v-option';
+          opt.setAttribute('role', 'option');
+          if (setSizeAria) {
+            opt.setAttribute('aria-posinset', String(i + 1));
+            opt.setAttribute('aria-setsize', String(filtered.length));
+          }
+          opt.style.top = `${i * ROW_H}px`;
+          opt.textContent = text;
+          opt.addEventListener('mousedown', (e) => e.preventDefault());
+          opt.addEventListener('click', () => {
+            if (trigger instanceof HTMLInputElement) trigger.value = text;
+            else trigger.textContent = text;
+            trigger.dataset.picked = text;
+            close();
+          });
+          spacer.append(opt);
+        }
+      };
+
+      const open = (query = '') => {
+        const q = query.trim().toLowerCase();
+        filtered = searchable && q ? items.filter((x) => x.toLowerCase().includes(q)) : items;
+        if (!menu) {
+          menu = document.createElement('div');
+          menu.id = lbId;
+          menu.className = 'v-menu';
+          menu.setAttribute('role', 'listbox');
+          const spacer = document.createElement('div');
+          spacer.className = 'v-spacer';
+          menu.append(spacer);
+          menu.addEventListener('scroll', renderWindow);
+          host.append(menu);
+        }
+        menu.scrollTop = 0;
+        trigger.setAttribute('aria-expanded', 'true');
+        renderWindow();
+      };
+
+      const close = () => {
+        menu?.remove();
+        menu = null;
+        trigger.setAttribute('aria-expanded', 'false');
+      };
+
+      trigger.addEventListener('click', () => {
+        if (menu) close();
+        else open(searchable ? trigger.value : '');
+      });
+      trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' && !menu) {
+          e.preventDefault();
+          open(searchable ? trigger.value : '');
+        } else if (e.key === 'Escape') {
+          close();
+        }
+      });
+      if (searchable) {
+        trigger.addEventListener('input', () => open(trigger.value));
+      }
+      trigger.addEventListener('blur', () => setTimeout(close, 80));
+    }
+
+    mountVirtualCombo({ id: 'country-ns', lbId: 'lb-country-ns', items: COUNTRIES, searchable: false, setSizeAria: true });
+    mountVirtualCombo({ id: 'country-s', lbId: 'lb-country-s', items: COUNTRIES, searchable: true, setSizeAria: false });
+    mountVirtualCombo({ id: 'school-v', lbId: 'lb-school-v', items: SCHOOLS, searchable: true, setSizeAria: true });
+  </script>
+</body>
+</html>

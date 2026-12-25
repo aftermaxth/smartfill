@@ -1,4 +1,4 @@
-import { comboDisplayValue, controlledOptionRoots, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { comboDisplayValue, controlledOptionRoots, isBoxVisible, isVirtualizedOptions, listScroller, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch, isSearchedList } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
@@ -345,7 +345,7 @@ async function writeComboOne(f: SensedField, val: string): Promise<string | void
   const hasOwnAriaRef = [f.el, f.anchor, inner].some((x) => x?.hasAttribute('aria-controls') || x?.hasAttribute('aria-owns'));
   const otherPortals = new Set<Element>();
   for (const c of queryAllDeep('[role="combobox"], [aria-haspopup="listbox"]')) {
-    if (c === f.el || box.contains(c) || f.el.contains(c)) continue;
+    if (c === f.el || box.contains(c) || f.el.contains(c) || c.contains(f.el)) continue;
     for (const r of controlledOptionRoots(c, c, null)) {
       if (!controlled.includes(r)) otherPortals.add(r);
     }
@@ -425,12 +425,37 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
   // Its choices are known from the scan, so a list is coming: some pages draw it a moment later.
   if (!opts.length && f.ir.options?.length) opts = await waitForOptionList(val, scopeContainer, 500);
 
+  const scrollVirtualCombo = async (): Promise<Element | null> => {
+    const readCur = () => {
+      const owned = readOwnedOptions();
+      return owned.length ? owned : visibleComboOptions();
+    };
+    const initial = readCur();
+    const scroller = listScroller(initial);
+    if (!scroller || !isVirtualizedOptions(initial)) return null;
+    const step = Math.max(scroller.clientHeight * 0.8, 120);
+    scroller.scrollTop = 0;
+    for (let i = 0; i < 80; i++) {
+      await nap(25);
+      const list = readCur();
+      const hit = pickOptionMatch(list.map((o) => norm(o.textContent)), val);
+      if ('index' in hit) return list[hit.index]!;
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) break;
+      scroller.scrollTop = Math.min(scroller.scrollHeight, scroller.scrollTop + step);
+    }
+    return null;
+  };
+
   if (opts.length) {
     const pick = pickOptionMatch(
       opts.map((o) => norm(o.textContent)),
       val
     );
     if ('index' in pick) return clickOpt(opts[pick.index]!);
+    if (!inner && !pick.error.startsWith('Ambiguous')) {
+      const scrolled = await scrollVirtualCombo();
+      if (scrolled) return clickOpt(scrolled);
+    }
     if (pick.error.startsWith('Ambiguous') || !inner || f.ir.optionsComplete !== false) {
       closeCombo();
       throw new NoMatchError(pick.error);
@@ -500,6 +525,10 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
       val
     );
     if ('index' in pick) return clickOpt(waited[pick.index]!);
+    if (!pick.error.startsWith('Ambiguous')) {
+      const scrolled = await scrollVirtualCombo();
+      if (scrolled) return clickOpt(scrolled);
+    }
     closeCombo();
     throw new NoMatchError(pick.error);
   }

@@ -858,6 +858,31 @@ function extractUniqueOptionTexts(els: Element[]): string[] {
   return out;
 }
 
+export function listScroller(opts: Element[]): HTMLElement | null {
+  if (!opts.length) return null;
+  for (let cur = opts[0]!.parentElement, i = 0; cur && i < 4; cur = cur.parentElement, i++) {
+    if (cur instanceof HTMLElement && cur.scrollHeight > cur.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(cur).overflowY)) {
+      return cur;
+    }
+  }
+  return null;
+}
+
+export function isVirtualizedOptions(opts: Element[]): boolean {
+  if (opts.length < 2) return false;
+  if (opts.some((o) => { const n = Number(o.getAttribute('aria-setsize')); return Number.isFinite(n) && n > opts.length; })) return true;
+  const scroller = listScroller(opts);
+  if (!scroller) return false;
+  let minTop = Infinity;
+  let maxBottom = -Infinity;
+  for (const o of opts) {
+    const r = o.getBoundingClientRect();
+    if (r.height > 0) { minTop = Math.min(minTop, r.top); maxBottom = Math.max(maxBottom, r.bottom); }
+  }
+  const span = maxBottom - minTop;
+  return span > 0 && scroller.scrollHeight > span * 1.8;
+}
+
 function probeComboOptions(
   el: Element,
   anchor: Element
@@ -882,11 +907,18 @@ function probeComboOptions(
   const rsContainer = el.closest('.select__container, .ef-combo, [class*="combobox"], [class*="select"]');
   const controlled = controlledOptionRoots(el, anchor, inputTarget);
 
+  let sawVirtualized = false;
+  const takeTexts = (els: Element[]) => {
+    const vis = els.filter(isBoxVisible);
+    if (!sawVirtualized && isVirtualizedOptions(vis)) sawVirtualized = true;
+    return extractUniqueOptionTexts(vis);
+  };
+
   const readControlled = () => {
     if (!controlled.length) return [];
     const hits: Element[] = [];
     for (const r of controlled) hits.push(...r.querySelectorAll(COMBO_OPTION_SEL));
-    return extractUniqueOptionTexts(hits);
+    return takeTexts(hits);
   };
 
   let raw: string[] = [];
@@ -898,7 +930,7 @@ function probeComboOptions(
   if (alreadyOpen) {
     raw = readControlled();
     if (!raw.length && rsContainer) {
-      raw = extractUniqueOptionTexts([...rsContainer.querySelectorAll(COMBO_OPTION_SEL)]);
+      raw = takeTexts([...rsContainer.querySelectorAll(COMBO_OPTION_SEL)]);
     }
   } else {
     const beforeSet = new Set(queryAllDeep(COMBO_OPTION_SEL).filter(isBoxVisible));
@@ -909,10 +941,10 @@ function probeComboOptions(
         const scoped = [...rsContainer.querySelectorAll(COMBO_OPTION_SEL)].filter(
           (o) => isBoxVisible(o) && !beforeSet.has(o)
         );
-        if (scoped.length) return extractUniqueOptionTexts(scoped);
+        if (scoped.length) return takeTexts(scoped);
       }
       const globalNew = queryAllDeep(COMBO_OPTION_SEL).filter((o) => isBoxVisible(o) && !beforeSet.has(o));
-      return extractUniqueOptionTexts(globalNew);
+      return takeTexts(globalNew);
     };
 
     const keyTarget = (inputTarget ?? el) as HTMLElement;
@@ -962,7 +994,7 @@ function probeComboOptions(
 
   const truncated = raw.length > MAX_OPTIONS;
   const options = truncated ? raw.slice(0, MAX_OPTIONS) : raw;
-  const optionsComplete = truncated ? false : undefined;
+  const optionsComplete = truncated || sawVirtualized ? false : undefined;
   comboOptionCache.set(el, { options, optionsComplete, at: performance.now() });
   return options.length ? { options, optionsComplete } : {};
 }
@@ -1017,13 +1049,15 @@ export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
       if (!sendsForm(opener)) opener.click?.();
       await wait(180, () => shown().length > 0);
     }
-    const all = extractUniqueOptionTexts(shown());
+    const shownEls = shown();
+    const all = extractUniqueOptionTexts(shownEls);
+    const virtualized = isVirtualizedOptions(shownEls);
     key('Escape');
     await wait(120, () => !shown().length);
     target.blur?.();
     if (!all.length) continue;
     found = true;
-    const partial = all.length > MAX_OPTIONS || isSearchedList(f.ir.label);
+    const partial = all.length > MAX_OPTIONS || virtualized || isSearchedList(f.ir.label);
     comboOptionCache.set(f.el, { options: all.slice(0, MAX_OPTIONS), ...(partial ? { optionsComplete: false } : {}), at: performance.now() });
   }
   return found;

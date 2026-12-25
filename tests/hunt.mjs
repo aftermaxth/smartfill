@@ -200,6 +200,37 @@ const CHECKS = [
     },
   },
   {
+    id: '5',
+    title: 'Virtualized long dropdown lists (240 items, windowed DOM, searchable and non-searchable)',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-virtual-list.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [{ match: 'residence country', value: 'United States' }],
+        profile: { country: 'United States', school: 'Stevens Institute of Technology' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 3, null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(
+        () => ['#country-ns', '#country-s', '#school-v'].every((s) => document.querySelector(s)?.dataset.picked),
+        null,
+        { timeout: 20000 }
+      );
+      const got = await page.evaluate(() => ({
+        countryNsPicked: document.querySelector('#country-ns').dataset.picked || '',
+        countrySPicked: document.querySelector('#country-s').dataset.picked || '',
+        schoolVPicked: document.querySelector('#school-v').dataset.picked || '',
+      }));
+      assert.deepEqual(got, {
+        countryNsPicked: 'United States',
+        countrySPicked: 'United States',
+        schoolVPicked: 'Stevens Institute of Technology',
+      });
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {
