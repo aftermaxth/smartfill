@@ -34,6 +34,17 @@ const DEGREE_GROUPS: RegExp[] = [
   /\b(doctor(?:ate)?|ph\.?d\.?|d\.?phil\.?)\b/i,
 ];
 
+const DEGREE_SUBGROUPS: RegExp[] = [
+  /\b(b\.?s\.?(?:c\.?)?|bachelor of science)\b/i,
+  /\b(b\.?a\.?|bachelor of arts)\b/i,
+  /\b(b\.?eng\.?|b\.?e\.?|bachelor of engineering)\b/i,
+  /\b(m\.?s\.?(?:c\.?)?|master of science)\b/i,
+  /\b(m\.?a\.?|master of arts)\b/i,
+  /\b(m\.?eng\.?|master of engineering)\b/i,
+  /\bmba\b/i,
+  /\b(ph\.?d\.?|d\.?phil\.?|doctor of philosophy)\b/i,
+];
+
 /** Sort by priority and compile regexes/tokens once per plan instead of once per field. */
 function compileRules(rules: Rule[] = []): CompiledRule[] {
   return [...rules]
@@ -257,10 +268,25 @@ function adaptRuleValue(
     const low = value.trim().toLowerCase();
     const direct = field.options.some((o) => o.trim().toLowerCase() === low);
     if (!direct) {
-      const grp = DEGREE_GROUPS.find((re) => re.test(value));
-      if (grp) {
-        const hit = field.options.find((o) => grp.test(o));
-        if (hit) value = hit;
+      const sub = DEGREE_SUBGROUPS.find((re) => re.test(value));
+      if (sub) {
+        const subHits = field.options.filter((o) => sub.test(o));
+        if (subHits.length === 1) value = subHits[0]!;
+        else {
+          const grp = DEGREE_GROUPS.find((re) => re.test(value));
+          const generic = grp
+            ? field.options.filter(
+                (o) =>
+                  /^bachelor(?:['’]s)?(?:\s+degree)?$|^master(?:['’]s)?(?:\s+degree)?$|^associate(?:['’]s)?(?:\s+degree)?$|^doctor(?:ate)?$/i.test(norm(o)) &&
+                  grp.test(o.replace(/’/g, "'"))
+              )
+            : [];
+          if (generic.length === 1) value = generic[0]!;
+        }
+      } else {
+        const grp = DEGREE_GROUPS.find((re) => re.test(value));
+        const grpHits = grp ? field.options.filter((o) => grp.test(o)) : [];
+        if (grpHits.length === 1) value = grpHits[0]!;
       }
     }
   }

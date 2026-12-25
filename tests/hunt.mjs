@@ -647,6 +647,57 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: '15',
+    title: 'Near-match options (sponsorship with/without, Male/Female, B.S. vs Bachelor of Engineering)',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-near-match.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [],
+        answers: [
+          { question: 'Gender', answer: 'Male' },
+          { question: 'Gender identity', answer: 'Male' },
+          { question: 'Sex', answer: 'Male' },
+        ],
+        profile: { sponsorship: 'No', workAuth: 'Yes', degree: 'B.S.' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 12);
+      await panel.locator('#go').click();
+      await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      const got = await page.evaluate(() => ({
+        sponsorSel1: document.getElementById('sponsor-sel-1').selectedOptions[0]?.textContent,
+        sponsorRadio: document.querySelector('input[name="sponsorRadio"]:checked')?.closest('label')?.textContent?.trim() ?? '',
+        sponsorRadioAuth: document.querySelector('input[name="sponsorRadioAuth"]:checked')?.closest('label')?.textContent?.trim() ?? '',
+        sponsorSel2: document.getElementById('sponsor-sel-2').selectedOptions[0]?.textContent,
+        sponsorCombo: document.getElementById('sponsor-combo').textContent,
+        genderSel: document.getElementById('gender-sel').selectedOptions[0]?.textContent,
+        genderRadio: document.querySelector('input[name="genderRadio"]:checked')?.closest('label')?.textContent?.trim() ?? '',
+        genderCombo: document.getElementById('gender-combo').textContent,
+        degreeSel1: document.getElementById('degree-sel-1').selectedOptions[0]?.textContent,
+        degreeSel2: document.getElementById('degree-sel-2').selectedOptions[0]?.textContent,
+        degreeRadio: document.querySelector('input[name="degreeRadio"]:checked')?.closest('label')?.textContent?.trim() ?? '',
+        degreeCombo: document.getElementById('degree-combo').textContent,
+      }));
+      assert.deepEqual(got, {
+        sponsorSel1: 'Select...',
+        sponsorRadio: 'No, I am authorized to work without sponsorship',
+        sponsorRadioAuth: 'No, I am eligible without sponsorship',
+        sponsorSel2: 'No, without sponsorship',
+        sponsorCombo: 'Select...',
+        genderSel: 'Male',
+        genderRadio: 'Male',
+        genderCombo: 'Male',
+        degreeSel1: "Bachelor's",
+        degreeSel2: 'Bachelor of Science',
+        degreeRadio: 'Bachelor of Science',
+        degreeCombo: 'Bachelor of Science',
+      });
+    },
+  },
 ];
 
 async function run() {

@@ -130,7 +130,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     group: 'Common questions',
     input: 'yesno',
     match: 'authori[sz]ed to work|legally (authori[sz]ed|eligible|able|permitted|allowed) to work|work authori[sz]ation|eligible to work|right to work|unrestricted work',
-    excludeMatch: '\\bcitizen(ship)?\\b|16 years of age|age of majority',
+    excludeMatch: '\\bcitizen(ship)?\\b|16 years of age|age of majority|\\b(require|need)\\b[^?]{0,25}\\bsponsor',
   },
   {
     key: 'sponsorship',

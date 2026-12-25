@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Job Application — Near-Match Choices</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; max-width: 720px; }
+    .field, fieldset { margin: 14px 0; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 6px; }
+    label.title, legend { font-weight: 600; margin-bottom: 6px; display: block; }
+    label.opt { display: block; font-weight: 400; margin: 3px 0; }
+    select { padding: 6px 8px; min-width: 280px; }
+    .combo { position: relative; max-width: 320px; }
+    .combo button { width: 100%; text-align: left; padding: 6px 10px; background: #fff; border: 1px solid #94a3b8; border-radius: 4px; cursor: pointer; }
+    .combo [role="listbox"] { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #94a3b8; border-top: none; z-index: 50; list-style: none; margin: 0; padding: 0; }
+    .combo [role="listbox"].hidden { display: none; }
+    .combo [role="option"] { padding: 6px 10px; cursor: pointer; }
+    .combo [role="option"]:hover { background: #eff6ff; }
+  </style>
+</head>
+<body>
+  <h1>Application Questions</h1>
+  <form id="app-form">
+    <!-- 1. Sponsorship: Yes, with sponsorship vs Yes, without sponsorship / No, without sponsorship -->
+    <div class="field">
+      <label class="title" for="sponsor-sel-1">Will you require visa sponsorship? (select)</label>
+      <select id="sponsor-sel-1" name="sponsorSel1">
+        <option value="">Select...</option>
+        <option value="yes_with">Yes, with sponsorship</option>
+        <option value="yes_without">Yes, without sponsorship</option>
+      </select>
+    </div>
+
+    <fieldset>
+      <legend>Will you now or in the future require sponsorship?</legend>
+      <label class="opt"><input type="radio" name="sponsorRadio" value="yes_with"> Yes, with sponsorship</label>
+      <label class="opt"><input type="radio" name="sponsorRadio" value="no_without"> No, I am authorized to work without sponsorship</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Do you need sponsorship for work authorization?</legend>
+      <label class="opt"><input type="radio" name="sponsorRadioAuth" value="yes_with"> Yes, with sponsorship</label>
+      <label class="opt"><input type="radio" name="sponsorRadioAuth" value="no_without"> No, I am eligible without sponsorship</label>
+    </fieldset>
+
+    <div class="field">
+      <label class="title" for="sponsor-sel-2">Do you require sponsorship for employment?</label>
+      <select id="sponsor-sel-2" name="sponsorSel2">
+        <option value="">Select...</option>
+        <option value="yes_with">Yes, with sponsorship</option>
+        <option value="no_without">No, without sponsorship</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="sponsor-combo">Immigration sponsorship status</label>
+      <div class="combo">
+        <button type="button" id="sponsor-combo" role="combobox" aria-expanded="false" aria-controls="sponsor-lb" aria-haspopup="listbox">Select...</button>
+        <ul id="sponsor-lb" role="listbox" class="hidden">
+          <li role="option" data-val="yes_with">Yes, with sponsorship</li>
+          <li role="option" data-val="yes_without">Yes, without sponsorship</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 2. Male vs Female (Female intentionally listed first) -->
+    <div class="field">
+      <label class="title" for="gender-sel">Gender</label>
+      <select id="gender-sel" name="genderSel">
+        <option value="">Select...</option>
+        <option value="f">Female</option>
+        <option value="m">Male</option>
+        <option value="nb">Non-binary</option>
+        <option value="d">Decline to state</option>
+      </select>
+    </div>
+
+    <fieldset>
+      <legend>Gender identity</legend>
+      <label class="opt"><input type="radio" name="genderRadio" value="f"> Female</label>
+      <label class="opt"><input type="radio" name="genderRadio" value="m"> Male</label>
+      <label class="opt"><input type="radio" name="genderRadio" value="d"> Prefer not to say</label>
+    </fieldset>
+
+    <div class="field">
+      <label class="title" for="gender-combo">Sex</label>
+      <div class="combo">
+        <button type="button" id="gender-combo" role="combobox" aria-expanded="false" aria-controls="gender-lb" aria-haspopup="listbox">Select...</button>
+        <ul id="gender-lb" role="listbox" class="hidden">
+          <li role="option" data-val="f">Female</li>
+          <li role="option" data-val="m">Male</li>
+          <li role="option" data-val="nb">Non-binary</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 3. Bachelor's vs Bachelor of Engineering (Bachelor of Engineering intentionally listed first) -->
+    <div class="field">
+      <label class="title" for="degree-sel-1">Degree</label>
+      <select id="degree-sel-1" name="degreeSel1">
+        <option value="">Select...</option>
+        <option value="beng">Bachelor of Engineering</option>
+        <option value="bach">Bachelor's</option>
+        <option value="mast">Master's</option>
+        <option value="phd">Ph.D.</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="degree-sel-2">Highest level of education</label>
+      <select id="degree-sel-2" name="degreeSel2">
+        <option value="">Select...</option>
+        <option value="assoc">Associate's</option>
+        <option value="beng">Bachelor of Engineering</option>
+        <option value="ba">Bachelor of Arts</option>
+        <option value="bs">Bachelor of Science</option>
+        <option value="mast">Master's</option>
+      </select>
+    </div>
+
+    <fieldset>
+      <legend>Degree earned</legend>
+      <label class="opt"><input type="radio" name="degreeRadio" value="beng"> Bachelor of Engineering</label>
+      <label class="opt"><input type="radio" name="degreeRadio" value="bs"> Bachelor of Science</label>
+    </fieldset>
+
+    <div class="field">
+      <label class="title" for="degree-combo">Education level</label>
+      <div class="combo">
+        <button type="button" id="degree-combo" role="combobox" aria-expanded="false" aria-controls="degree-lb" aria-haspopup="listbox">Select...</button>
+        <ul id="degree-lb" role="listbox" class="hidden">
+          <li role="option" data-val="beng">Bachelor of Engineering</li>
+          <li role="option" data-val="bs">Bachelor of Science</li>
+          <li role="option" data-val="mast">Master's</li>
+        </ul>
+      </div>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    for (const btn of document.querySelectorAll('[role="combobox"]')) {
+      const lb = document.getElementById(btn.getAttribute('aria-controls'));
+      const open = () => {
+        lb.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+      };
+      const close = () => {
+        lb.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
+      };
+      btn.addEventListener('click', () => (lb.classList.contains('hidden') ? open() : close()));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') open();
+        if (e.key === 'Escape') close();
+      });
+      for (const opt of lb.querySelectorAll('[role="option"]')) {
+        opt.addEventListener('click', () => {
+          btn.textContent = opt.textContent;
+          btn.dataset.value = opt.dataset.val;
+          close();
+        });
+      }
+    }
+    document.getElementById('app-form').addEventListener('submit', (e) => e.preventDefault());
+  </script>
+</body>
+</html>
