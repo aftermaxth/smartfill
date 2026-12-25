@@ -824,7 +824,7 @@ export function noteDriverWrite(): void {
   lastDriverWriteAt = performance.now();
 }
 
-function controlledOptionRoots(el: Element, anchor: Element, inputTarget: Element | null): Element[] {
+export function controlledOptionRoots(el: Element, anchor: Element, inputTarget: Element | null): Element[] {
   const rootNode = el.getRootNode() as Document | ShadowRoot;
   if (!('getElementById' in rootNode)) return [];
   const ids = new Set<string>();

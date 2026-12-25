@@ -123,6 +123,44 @@ const CHECKS = [
     },
   },
   {
+    id: '3',
+    title: 'Portal dropdown mounted on document.body while another listbox stays open',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-portal-dropdown.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [
+          { match: 'sponsorship', value: 'No' },
+          { match: 'country', value: 'United States' },
+          { match: 'how did you hear', value: 'LinkedIn' },
+        ],
+        profile: { fullName: 'Ada Lovelace' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 5, null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('#source')?.dataset.picked, null, { timeout: 15000 });
+      await page.waitForTimeout(300);
+      const got = await page.evaluate(() => ({
+        fullName: document.querySelector('#full-name').value,
+        prevEmpPicked: document.querySelector('#prev-emp').dataset.picked || '',
+        prevEmpText: document.querySelector('#prev-emp').textContent.trim(),
+        countryPicked: document.querySelector('#country').dataset.picked || '',
+        sponsorPicked: document.querySelector('#sponsor').dataset.picked || '',
+        sourcePicked: document.querySelector('#source').dataset.picked || '',
+      }));
+      assert.deepEqual(got, {
+        fullName: 'Ada Lovelace',
+        prevEmpPicked: '',
+        prevEmpText: 'Select...',
+        countryPicked: 'United States',
+        sponsorPicked: 'No',
+        sourcePicked: 'LinkedIn',
+      });
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {

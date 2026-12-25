@@ -1,4 +1,4 @@
-import { comboDisplayValue, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
+import { comboDisplayValue, controlledOptionRoots, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
@@ -329,18 +329,32 @@ function floats(el: Element): boolean {
 /** Pick one choice in a dropdown: open it, find the option, click it (never a button that sends the form). */
 async function writeComboOne(f: SensedField, val: string): Promise<string | void> {
   const isOpen = [f.el, f.el.querySelector('input')].some((x) => x?.getAttribute('aria-expanded') === 'true');
+  const inner = (f.el.matches('input') ? f.el : f.el.querySelector('input')) as HTMLInputElement | null;
   const box = f.el.closest('.select__container, .ef-combo, [class*="combobox"]') ?? f.anchor;
-  // Other questions' buttons and labels are never this dropdown's choices, nor is text that only has "option" in its class
-  // ("autofill-options" in a page header), unless it floats like a menu. Left open by an earlier try, its own list is showing
-  // already: then whatever floats may be it, and only what is part of the page is ruled out.
+  const controlled = controlledOptionRoots(f.el, f.anchor, inner);
+  const inOwnPortal = (o: Element) => controlled.some((r) => r.contains(o));
+  const hasOwnAriaRef = [f.el, f.anchor, inner].some((x) => x?.hasAttribute('aria-controls') || x?.hasAttribute('aria-owns'));
+  const otherPortals = new Set<Element>();
+  for (const c of queryAllDeep('[role="combobox"], [aria-haspopup="listbox"]')) {
+    if (c === f.el || box.contains(c) || f.el.contains(c)) continue;
+    for (const r of controlledOptionRoots(c, c, null)) {
+      if (!controlled.includes(r)) otherPortals.add(r);
+    }
+  }
+  const inOtherPortal = (o: Element) => [...otherPortals].some((r) => r.contains(o));
+  // Other questions' buttons, labels, and already-open foreign portal options are never this dropdown's choices,
+  // nor is text that only has "option" in its class ("autofill-options" in a page header), unless it floats
+  // like a menu. Left open by an earlier try, its own list is showing already: then whatever floats may be it,
+  // and only what is part of the page is ruled out.
   shownBefore = new Set(
-    queryAllDeep('[class*="option"], button[data-option], [aria-pressed]').filter(
-      (o) =>
-        isBoxVisible(o) &&
-        !box.contains(o) &&
-        !o.closest('[role="listbox"], [role="menu"]') &&
-        ((!isOpen && o.matches('button, label, [aria-pressed]')) || !floats(o))
-    )
+    queryAllDeep(`${COMBO_OPT_SEL}, [class*="option"], button[data-option], [aria-pressed]`).filter((o) => {
+      if (!isBoxVisible(o) || box.contains(o) || inOwnPortal(o)) return false;
+      if (inOtherPortal(o)) return true;
+      if (o.matches('[role="option"], [role="menuitem"], .select__option') || o.closest('[role="listbox"], [role="menu"]')) {
+        return !isOpen && hasOwnAriaRef;
+      }
+      return (!isOpen && o.matches('button, label, [aria-pressed]')) || !floats(o);
+    })
   );
   try {
     return await pickInCombo(f, val);
@@ -370,24 +384,32 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
     return txt;
   };
 
+  const readOwnedOptions = (): Element[] => {
+    for (const r of controlledOptionRoots(trigger, f.anchor, inner)) {
+      const hits = visibleComboOptions(r);
+      if (hits.length) return hits;
+    }
+    return visibleComboOptions(scopeContainer);
+  };
+
   focusEl(inner ?? trigger);
   // Try opening without mutating .value first so non-filtered/already-open options can be matched exactly.
-  let opts = visibleComboOptions(scopeContainer);
+  let opts = readOwnedOptions();
   if (!opts.length) {
     if (inner) {
       emitKeys(inner, 'ArrowDown');
-      opts = visibleComboOptions(scopeContainer);
+      opts = readOwnedOptions();
       if (!opts.length) {
         const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
         clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         if (!sendsForm(clickTarget)) clickTarget.click?.();
-        opts = visibleComboOptions(scopeContainer);
+        opts = readOwnedOptions();
       }
     } else {
       const clickTarget = (trigger.closest('.select__control') ?? trigger) as HTMLElement;
       if (!sendsForm(clickTarget)) clickTarget.click?.();
       emitKeys(trigger, 'ArrowDown');
-      opts = visibleComboOptions(scopeContainer);
+      opts = readOwnedOptions();
     }
   }
   if (!opts.length) opts = visibleComboOptions();

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Portal Dropdown with Left-Open List</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; }
+    .field { margin: 18px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .combo-btn, .combo-input {
+      box-sizing: border-box;
+      width: 280px;
+      padding: 7px 10px;
+      border: 1px solid #888;
+      border-radius: 4px;
+      background: #fff;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .portal-menu {
+      position: absolute;
+      background: #fff;
+      border: 1px solid #555;
+      border-radius: 4px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+      min-width: 260px;
+      z-index: 1000;
+      padding: 4px 0;
+    }
+    .portal-option {
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    .portal-option:hover { background: #eef2ff; }
+  </style>
+</head>
+<body>
+  <h1>Portal Dropdown Application</h1>
+  <form id="f" onsubmit="return false">
+    <div class="field">
+      <label for="full-name">Full name</label>
+      <input id="full-name" type="text" class="combo-input" autocomplete="name">
+    </div>
+
+    <!-- Already left open by an earlier click: its portal listbox is mounted at the end of document.body -->
+    <div class="field">
+      <label id="lbl-prev-emp" for="prev-emp">Have you worked here before?</label>
+      <button
+        id="prev-emp"
+        type="button"
+        class="combo-btn"
+        role="combobox"
+        aria-labelledby="lbl-prev-emp"
+        aria-haspopup="listbox"
+        aria-controls="lb-prev-emp"
+        aria-expanded="true"
+      >Select...</button>
+    </div>
+
+    <!-- Closed dropdown whose portal listbox mounts at the end of document.body with distinct choices -->
+    <div class="field">
+      <label id="lbl-country" for="country">Country</label>
+      <button
+        id="country"
+        type="button"
+        class="combo-btn"
+        role="combobox"
+        aria-labelledby="lbl-country"
+        aria-haspopup="listbox"
+        aria-controls="lb-country"
+        aria-expanded="false"
+      >Select...</button>
+    </div>
+
+    <!-- Closed dropdown whose portal listbox mounts at the end of document.body -->
+    <div class="field">
+      <label id="lbl-sponsor" for="sponsor">Will you require visa sponsorship?</label>
+      <button
+        id="sponsor"
+        type="button"
+        class="combo-btn"
+        role="combobox"
+        aria-labelledby="lbl-sponsor"
+        aria-haspopup="listbox"
+        aria-controls="lb-sponsor"
+        aria-expanded="false"
+      >Select...</button>
+    </div>
+
+    <!-- Searchable portal combobox whose listbox mounts at the end of document.body -->
+    <div class="field">
+      <label id="lbl-source" for="source">How did you hear about us?</label>
+      <input
+        id="source"
+        type="text"
+        class="combo-input"
+        role="combobox"
+        aria-labelledby="lbl-source"
+        aria-haspopup="listbox"
+        aria-autocomplete="list"
+        aria-controls="lb-source"
+        aria-expanded="false"
+        placeholder="Select or search..."
+      >
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <!-- Portal mounted directly on document.body (simulating Radix/MUI/Floating UI portal) -->
+  <div id="lb-prev-emp" class="portal-menu" role="listbox" aria-labelledby="lbl-prev-emp" style="top: 128px; left: 320px;">
+    <div class="portal-option" role="option" data-value="Yes">Yes</div>
+    <div class="portal-option" role="option" data-value="No">No</div>
+  </div>
+
+  <script>
+    const configs = [
+      { id: 'prev-emp', lbId: 'lb-prev-emp', items: ['Yes', 'No'], searchable: false, stayOpen: true },
+      { id: 'sponsor', lbId: 'lb-sponsor', items: ['Yes', 'No'], searchable: false },
+      { id: 'country', lbId: 'lb-country', items: ['United States', 'Canada', 'United Kingdom', 'Germany'], searchable: false },
+      { id: 'source', lbId: 'lb-source', items: ['LinkedIn', 'Referral', 'Company Website', 'Job Board'], searchable: true },
+    ];
+
+    function attachPortalHandlers(cfg) {
+      const trigger = document.getElementById(cfg.id);
+      const close = () => {
+        if (cfg.stayOpen) return;
+        document.getElementById(cfg.lbId)?.remove();
+        trigger.setAttribute('aria-expanded', 'false');
+      };
+      const select = (val) => {
+        if (trigger instanceof HTMLInputElement) trigger.value = val;
+        else trigger.textContent = val;
+        trigger.dataset.picked = val;
+        if (cfg.stayOpen) {
+          document.getElementById(cfg.lbId)?.remove();
+          trigger.setAttribute('aria-expanded', 'false');
+        } else {
+          close();
+        }
+      };
+      const renderMenu = (filter = '') => {
+        document.getElementById(cfg.lbId)?.remove();
+        const rect = trigger.getBoundingClientRect();
+        const menu = document.createElement('div');
+        menu.id = cfg.lbId;
+        menu.className = 'portal-menu';
+        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-labelledby', trigger.getAttribute('aria-labelledby'));
+        menu.style.top = `${rect.bottom + window.scrollY + 2}px`;
+        menu.style.left = `${rect.left + window.scrollX}px`;
+        const q = filter.trim().toLowerCase();
+        const shown = cfg.searchable && q ? cfg.items.filter((t) => t.toLowerCase().includes(q)) : cfg.items;
+        for (const item of shown) {
+          const opt = document.createElement('div');
+          opt.className = 'portal-option';
+          opt.setAttribute('role', 'option');
+          opt.dataset.value = item;
+          opt.textContent = item;
+          opt.addEventListener('mousedown', (e) => e.preventDefault());
+          opt.addEventListener('click', () => select(item));
+          menu.append(opt);
+        }
+        document.body.append(menu);
+        trigger.setAttribute('aria-expanded', 'true');
+      };
+
+      if (cfg.stayOpen) {
+        const existing = document.getElementById(cfg.lbId);
+        if (existing) {
+          for (const opt of existing.querySelectorAll('[role="option"]')) {
+            opt.addEventListener('mousedown', (e) => e.preventDefault());
+            opt.addEventListener('click', () => select(opt.dataset.value));
+          }
+        }
+      } else {
+        trigger.addEventListener('click', () => {
+          if (document.getElementById(cfg.lbId)) close();
+          else renderMenu(cfg.searchable ? trigger.value : '');
+        });
+        trigger.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown' && !document.getElementById(cfg.lbId)) {
+            e.preventDefault();
+            renderMenu(cfg.searchable ? trigger.value : '');
+          } else if (e.key === 'Escape') {
+            close();
+          }
+        });
+        if (cfg.searchable) {
+          trigger.addEventListener('input', () => renderMenu(trigger.value));
+        }
+        trigger.addEventListener('blur', () => setTimeout(close, 80));
+      }
+    }
+
+    for (const cfg of configs) attachPortalHandlers(cfg);
+  </script>
+</body>
+</html>
