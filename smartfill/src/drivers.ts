@@ -1053,6 +1053,9 @@ const DRIVERS: Driver[] = [
           }
         }
       }
+      if (inp.maxLength > 0 && targetVal.length > inp.maxLength) {
+        throw new NoMatchError(`Too long for this box (${targetVal.length} chars, max ${inp.maxLength})`);
+      }
       if (inp instanceof HTMLInputElement && (inp.type === 'range' || inp.type === 'number')) {
         // "$120,000" or "120k" -> 120000; sliders then snap to their step.
         const n = parseNumber(targetVal);

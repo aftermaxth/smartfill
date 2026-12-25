@@ -608,6 +608,45 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: '14',
+    title: 'Text inputs with maxlength refuse overlong answers instead of truncating or overflowing',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-maxlength.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [
+          { match: 'headline', value: 'Principal Systems Architect and Distributed Compiler Engineer' },
+          { match: 'short bio', value: 'Ada Lovelace is a software engineer who designs reliable distributed systems and developer tooling.' },
+          { match: 'portfolio url', value: 'https://portfolio.example.com/ada-lovelace/systems-engineering' },
+          { match: 'slack handle note', value: 'Reach me at @adalovelace on engineering channels anytime' },
+          { match: 'elevator pitch', value: 'I build fast, observable infrastructure and love collaborating closely across product and systems teams.' },
+          { match: 'first name', value: 'Ada' },
+        ],
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 6, null, { timeout: 8000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('#ml-fits')?.value === 'Ada', null, { timeout: 8000 });
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card.left.failed').length === 5, null, { timeout: 8000 });
+      const dom = await page.evaluate(() => ({
+        fields: Object.fromEntries([...document.querySelectorAll('input, textarea')].map((el) => [el.id, el.value])),
+        submitted: window.__submitted,
+      }));
+      assert.deepEqual(dom, {
+        fields: {
+          'ml-headline': '',
+          'ml-bio': '',
+          'ml-url': '',
+          'ml-clamp-input': '',
+          'ml-clamp-ta': '',
+          'ml-fits': 'Ada',
+        },
+        submitted: 0,
+      });
+    },
+  },
 ];
 
 async function run() {

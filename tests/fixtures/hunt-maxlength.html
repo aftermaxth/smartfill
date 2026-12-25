@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Maxlength Inputs - Acme Careers</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .field { margin: 16px 0; display: flex; flex-direction: column; gap: 4px; max-width: 480px; }
+    label { font-weight: 600; }
+    input, textarea { padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+    .count { font-size: 12px; color: #4b5563; }
+  </style>
+</head>
+<body>
+  <h1>Short Answers</h1>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- 1. Native <input maxlength="20"> (programmatic .value bypasses native clamp in browsers!) -->
+    <div class="field">
+      <label for="ml-headline">Headline</label>
+      <input id="ml-headline" type="text" maxlength="20">
+      <span class="count">Max 20 characters</span>
+    </div>
+
+    <!-- 2. Native <textarea maxlength="50"> -->
+    <div class="field">
+      <label for="ml-bio">Short bio</label>
+      <textarea id="ml-bio" rows="3" maxlength="50"></textarea>
+      <span class="count">Max 50 characters</span>
+    </div>
+
+    <!-- 3. Native <input type="url" maxlength="30"> (silent truncation or overflow breaks the URL) -->
+    <div class="field">
+      <label for="ml-url">Portfolio URL</label>
+      <input id="ml-url" type="url" maxlength="30">
+      <span class="count">Max 30 characters</span>
+    </div>
+
+    <!-- 4. JS-clamping <input maxlength="20"> (slices value to maxLength on input event, like strict controlled inputs) -->
+    <div class="field">
+      <label for="ml-clamp-input">Slack handle note</label>
+      <input id="ml-clamp-input" type="text" maxlength="20">
+      <span class="count">Max 20 characters</span>
+    </div>
+
+    <!-- 5. JS-clamping <textarea maxlength="40"> (slices value to maxLength on input event) -->
+    <div class="field">
+      <label for="ml-clamp-ta">Elevator pitch</label>
+      <textarea id="ml-clamp-ta" rows="2" maxlength="40"></textarea>
+      <span class="count">Max 40 characters</span>
+    </div>
+
+    <!-- 6. Control: value fits within maxlength (must fill normally) -->
+    <div class="field">
+      <label for="ml-fits">First name</label>
+      <input id="ml-fits" type="text" maxlength="50">
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+    for (const id of ['ml-clamp-input', 'ml-clamp-ta']) {
+      const el = document.getElementById(id);
+      el.addEventListener('input', () => {
+        if (el.maxLength > 0 && el.value.length > el.maxLength) {
+          el.value = el.value.slice(0, el.maxLength);
+        }
+      });
+    }
+  </script>
+</body>
+</html>
