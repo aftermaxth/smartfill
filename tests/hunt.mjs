@@ -563,6 +563,51 @@ const CHECKS = [
       })), { phone: '555-123-4567', school: 'Stevens Institute of Technology' });
     },
   },
+  {
+    id: '13',
+    title: 'Controls inside open shadow roots inherit external labels from single-control hosts',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-shadow-dom.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [],
+        profile: {
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          email: 'ada@example.com',
+          phone: '555-0100',
+          school: 'Stevens Institute of Technology',
+          city: 'Hoboken',
+        },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 6, null, { timeout: 8000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('#wc-last')?.shadowRoot?.querySelector('input')?.value === 'Lovelace', null, { timeout: 8000 });
+      await page.waitForTimeout(200);
+      const dom = await page.evaluate(() => ({
+        email: document.querySelector('#wc-email')?.shadowRoot?.querySelector('input')?.value,
+        phone: document.querySelector('#wc-phone')?.shadowRoot?.querySelector('input')?.value,
+        school: document.querySelector('#wc-school')?.shadowRoot?.querySelector('select')?.value,
+        city: document.querySelector('#wc-city')?.shadowRoot?.querySelector('input')?.value,
+        cityPicked: document.querySelector('#wc-city')?.shadowRoot?.querySelector('input')?.dataset.picked,
+        last: document.querySelector('#wc-last')?.shadowRoot?.querySelector('input')?.value,
+        first: document.querySelector('#wc-first')?.shadowRoot?.querySelector('sf-input')?.shadowRoot?.querySelector('input')?.value,
+        sub: window.__submitted,
+      }));
+      assert.deepEqual(dom, {
+        email: 'ada@example.com',
+        phone: '555-0100',
+        school: 'Stevens Institute of Technology',
+        city: 'Hoboken',
+        cityPicked: 'Hoboken',
+        last: 'Lovelace',
+        first: 'Ada',
+        sub: 0,
+      });
+    },
+  },
 ];
 
 async function run() {

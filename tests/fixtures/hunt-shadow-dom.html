@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shadow DOM Components - Acme Careers</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .field { margin: 16px 0; display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+    label, h4 { font-weight: 600; margin: 0; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>Candidate Details</h1>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- 1. External <label for="host-id"> pointing to shadow host with <input> inside open shadow root -->
+    <div class="field">
+      <label for="wc-email">Email</label>
+      <sf-input id="wc-email" input-type="email"></sf-input>
+    </div>
+
+    <!-- 2. Wrapping <label> around shadow host with <input> inside open shadow root -->
+    <div class="field">
+      <label>Phone
+        <sf-input id="wc-phone" input-type="tel"></sf-input>
+      </label>
+    </div>
+
+    <!-- 3. Heading above shadow host with <select> inside open shadow root -->
+    <div class="field">
+      <h4>School</h4>
+      <sf-select id="wc-school"></sf-select>
+    </div>
+
+    <!-- 4. External element referenced by aria-labelledby on shadow host with combobox inside open shadow root -->
+    <div class="field">
+      <span id="lbl-city" style="font-weight:600">City</span>
+      <sf-combo id="wc-city" aria-labelledby="lbl-city"></sf-combo>
+    </div>
+
+    <!-- 5. aria-label on shadow host with <input> inside open shadow root -->
+    <div class="field">
+      <sf-input id="wc-last" aria-label="Last name" input-type="text"></sf-input>
+    </div>
+
+    <!-- 6. External <label for="wc-first"> pointing to 2-level nested shadow host -->
+    <div class="field">
+      <label for="wc-first">First name</label>
+      <sf-outer-input id="wc-first"></sf-outer-input>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+
+    class SfInput extends HTMLElement {
+      constructor() {
+        super();
+        const shadow = this.attachShadow({ mode: 'open' });
+        const inputType = this.getAttribute('input-type') || 'text';
+        shadow.innerHTML = `
+          <style>
+            input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+          </style>
+          <input type="${inputType}">
+        `;
+      }
+      get value() { return this.shadowRoot.querySelector('input').value; }
+    }
+    customElements.define('sf-input', SfInput);
+
+    class SfSelect extends HTMLElement {
+      constructor() {
+        super();
+        const shadow = this.attachShadow({ mode: 'open' });
+        shadow.innerHTML = `
+          <style>
+            select { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+          </style>
+          <select>
+            <option value="">Select...</option>
+            <option value="MIT">MIT</option>
+            <option value="Stevens Institute of Technology">Stevens Institute of Technology</option>
+            <option value="Stanford University">Stanford University</option>
+          </select>
+        `;
+      }
+      get value() { return this.shadowRoot.querySelector('select').value; }
+    }
+    customElements.define('sf-select', SfSelect);
+
+    class SfCombo extends HTMLElement {
+      constructor() {
+        super();
+        const shadow = this.attachShadow({ mode: 'open' });
+        shadow.innerHTML = `
+          <style>
+            .wrap { position: relative; }
+            input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+            .menu { position: absolute; left: 0; right: 0; background: #fff; border: 1px solid #6b7280; z-index: 10; }
+            [role="option"] { padding: 6px 8px; cursor: pointer; }
+            [role="option"]:hover { background: #eff6ff; }
+          </style>
+          <div class="wrap">
+            <input type="text" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="city-list">
+            <div id="city-list" role="listbox" class="menu" hidden>
+              <div role="option">Boston</div>
+              <div role="option">Hoboken</div>
+              <div role="option">New York</div>
+            </div>
+          </div>
+        `;
+        const inp = shadow.querySelector('input');
+        const list = shadow.querySelector('#city-list');
+        const open = () => { list.hidden = false; inp.setAttribute('aria-expanded', 'true'); };
+        const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); };
+        inp.addEventListener('click', open);
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown') open();
+          if (e.key === 'Escape') close();
+        });
+        for (const opt of shadow.querySelectorAll('[role="option"]')) {
+          opt.addEventListener('click', () => {
+            inp.value = opt.textContent;
+            inp.dataset.picked = opt.textContent;
+            close();
+          });
+        }
+      }
+      get value() { return this.shadowRoot.querySelector('input').value; }
+    }
+    customElements.define('sf-combo', SfCombo);
+
+    class SfOuterInput extends HTMLElement {
+      constructor() {
+        super();
+        const shadow = this.attachShadow({ mode: 'open' });
+        shadow.innerHTML = `<div class="inner-wrap"><sf-input input-type="text"></sf-input></div>`;
+      }
+      get value() { return this.shadowRoot.querySelector('sf-input').value; }
+    }
+    customElements.define('sf-outer-input', SfOuterInput);
+  </script>
+</body>
+</html>

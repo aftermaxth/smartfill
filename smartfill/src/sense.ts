@@ -1063,16 +1063,42 @@ export async function readSlowLists(fields: SensedField[]): Promise<boolean> {
   return found;
 }
 
+let shadowControlCounts: WeakMap<ShadowRoot, number> | null = null;
+function isSingleControlShadow(root: ShadowRoot): boolean {
+  const known = shadowControlCounts?.get(root);
+  if (known !== undefined) return known === 1;
+  let n = 0;
+  walkElements(root, (node) => {
+    if (n <= 1 && node.matches(QUESTION_CONTROL_SEL)) n++;
+  });
+  shadowControlCounts?.set(root, n);
+  return n === 1;
+}
+
+/** Outermost enclosing open shadow host when `el` is the sole control inside each crossed shadow tree. */
+function singleControlShadowHost(el: Element): Element | null {
+  let host: Element | null = null;
+  let root = el.getRootNode();
+  while (root instanceof ShadowRoot) {
+    if (!isSingleControlShadow(root)) break;
+    host = root.host;
+    root = host.getRootNode();
+  }
+  return host;
+}
+
 export function sensePage(scopeRoot?: Element): SenseResult {
   controlCounts = new Map();
   concealedCache = new WeakMap();
   textHiddenCache = new WeakMap();
+  shadowControlCounts = new WeakMap();
   try {
     return sensePageInner(scopeRoot);
   } finally {
     controlCounts = null;
     concealedCache = null;
     textHiddenCache = null;
+    shadowControlCounts = null;
   }
 }
 
@@ -1399,6 +1425,17 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       parts = { human: own.human.length ? own.human : parts.human, machine: [...own.machine, ...parts.machine] };
     }
     if (!parts.human.length && anchor !== el) parts = labelParts(anchor, isGroup);
+    const labelHost = !parts.human.length ? singleControlShadowHost(el) : null;
+    if (!parts.human.length && labelHost) {
+      const hostHuman: string[] = [];
+      for (let r = el.getRootNode(); r instanceof ShadowRoot && isSingleControlShadow(r); r = r.host.getRootNode()) {
+        for (const h of labelParts(r.host, false).human) {
+          if (h && !hostHuman.includes(h)) hostHuman.push(h);
+        }
+      }
+      if (hostHuman.length) parts = { human: hostHuman, machine: parts.machine };
+    }
+    const labelAnchor = labelHost ?? anchor;
     const isCheckboxGroup = Boolean(
       groupEls &&
         groupEls.length > 1 &&
@@ -1409,7 +1446,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
         ? norm(phoneCountryEl.selectedOptions[0]?.textContent || phoneCountryEl.value)
         : norm(phoneCountryEl.textContent) || norm(phoneCountryEl.getAttribute('aria-label')) || 'none picked'
       : undefined;
-    const rawPrompt = promptContext(anchor, groupEls, parts.human.length > 0);
+    const rawPrompt = promptContext(labelAnchor, groupEls, parts.human.length > 0);
     const secHead = sectionHeading(anchor);
     const prompt =
       secHead && !rawPrompt.toLowerCase().includes(secHead.toLowerCase())
@@ -1429,12 +1466,12 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     }
     // "X = [box] ohm" already says what goes in the box: the words beside it win over a heading above.
     if (human.every((x) => HINT_ONLY_RE.test(x)) && (human.length || isGroup || !prefix)) {
-      const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [el]);
-      const head = HINT_ONLY_RE.test(above) ? headingBefore(groupEls?.[0] ?? el) : '';
+      const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [labelAnchor]);
+      const head = HINT_ONLY_RE.test(above) ? headingBefore(groupEls?.[0] ?? labelAnchor) : '';
       if (head || above) human = [head || above];
     }
     if (!human.length) {
-      const heading = singleQuestionHeading(anchor, [el, anchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);
+      const heading = singleQuestionHeading(labelAnchor, [el, anchor, labelAnchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);
       if (heading) human = [heading];
     }
     if (!human.length) {
