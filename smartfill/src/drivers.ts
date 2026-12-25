@@ -1,3 +1,4 @@
+import { dialCodeForCountry } from './profile.ts';
 import { comboDisplayValue, controlledOptionRoots, isBoxVisible, isVirtualizedOptions, listScroller, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
 import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch, isSearchedList } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
@@ -297,7 +298,10 @@ function pickDial(texts: string[], dial: string, country?: string): number {
 }
 
 async function applyPhoneCountry(countryEl: Element, dial: string, country?: string): Promise<void> {
-  const shown = norm(countryEl.textContent);
+  const shown =
+    countryEl instanceof HTMLSelectElement
+      ? norm(countryEl.selectedOptions[0]?.textContent || countryEl.value)
+      : norm(countryEl.textContent);
   const esc = escapeRe(dial);
   if (new RegExp(`(^|\\D)${esc}(\\D|$)`).test(shown)) return;
   if (countryEl instanceof HTMLSelectElement) {
@@ -1031,10 +1035,22 @@ const DRIVERS: Driver[] = [
       const inp = f.el as HTMLInputElement | HTMLTextAreaElement;
       let targetVal = val;
       if (f.phoneCountryEl) {
-        const m = /^(\+\d{1,3})\s+(.+)$/.exec(val.trim());
-        if (m) {
-          await applyPhoneCountry(f.phoneCountryEl, m[1]!, f.phoneCountryName);
-          targetVal = m[2]!;
+        const raw = val.trim();
+        const knownDial = dialCodeForCountry(f.phoneCountryName);
+        const sepMatch = /^(\+\d{1,3})[\s-]+(.+)$/.exec(raw);
+        if (sepMatch) {
+          await applyPhoneCountry(f.phoneCountryEl, sepMatch[1]!, f.phoneCountryName);
+          targetVal = sepMatch[2]!;
+        } else if (knownDial && raw.startsWith(knownDial) && raw.slice(knownDial.length).replace(/\D/g, '').length >= 7) {
+          await applyPhoneCountry(f.phoneCountryEl, knownDial, f.phoneCountryName);
+          targetVal = raw.slice(knownDial.length).replace(/^[\s\-()]+/, '');
+        } else {
+          const dialDigits = knownDial.replace(/^\+/, '');
+          const digitsOnly = raw.replace(/\D/g, '');
+          if (dialDigits === '1' && digitsOnly.length === 11 && digitsOnly.startsWith('1')) {
+            await applyPhoneCountry(f.phoneCountryEl, '+1', f.phoneCountryName);
+            targetVal = raw.replace(/^1[\s\-]?/, '');
+          }
         }
       }
       if (inp instanceof HTMLInputElement && (inp.type === 'range' || inp.type === 'number')) {

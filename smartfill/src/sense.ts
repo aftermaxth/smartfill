@@ -98,7 +98,7 @@ function findIntlTelGroup(
     );
     return { box: explicit, telEl, countryEl, extras };
   }
-  const row = el.closest('.q, .field');
+  const row = el.closest('.q, .field, .form-group');
   if (!row || row.matches('form, section, article, main, body')) return null;
   const tels = [...row.querySelectorAll('input[type="tel"], input[autocomplete="tel"]')].filter(
     (x) => isBoxVisible(x) && !(x as HTMLInputElement).disabled && !(x as HTMLInputElement).readOnly

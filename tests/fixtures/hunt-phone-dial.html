@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Phone with country code</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    .q, .form-group, .phone-field { margin: 16px 0; max-width: 460px; }
+    label, legend { font-weight: 600; display: block; margin-bottom: 4px; }
+    .iti { position: relative; display: inline-flex; align-items: stretch; border: 1px solid #888; }
+    .iti__selected-country {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #f3f3f3; border: 0; border-right: 1px solid #ccc; padding: 6px 8px; cursor: pointer;
+    }
+    .iti input[type="tel"] { border: 0; padding: 6px 8px; width: 200px; }
+    .iti__country-list, .dial-menu {
+      position: absolute; top: 100%; left: 0; z-index: 40;
+      background: #fff; border: 1px solid #888; list-style: none; margin: 0; padding: 0;
+      min-width: 220px; box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+    }
+    .iti__country-list li, .dial-menu [role="option"] { padding: 6px 10px; cursor: pointer; }
+    .iti__country-list li:hover, .dial-menu [role="option"]:hover { background: #eef; }
+    .row { display: flex; gap: 8px; align-items: center; position: relative; }
+    .dial-btn {
+      padding: 6px 10px; border: 1px solid #888; background: #f3f3f3; cursor: pointer; min-width: 64px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Phone Formats</h1>
+  <form id="f">
+    <!-- Variant A: intl-tel-input style (button combobox + national input, default +1) -->
+    <div class="q">
+      <label for="iti-phone">Phone (intl-tel-input)</label>
+      <div class="iti">
+        <button type="button" id="iti-dial" class="iti__selected-country" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Phone country code">+1</button>
+        <input id="iti-phone" name="iti_phone" type="tel" autocomplete="tel-national" placeholder="201-555-0123">
+      </div>
+    </div>
+
+    <!-- Variant B: fieldset.phone-field with <select> dial code (default United States +1) -->
+    <fieldset class="phone-field">
+      <legend>Mobile phone (grouped select)</legend>
+      <div class="row">
+        <select id="sel-dial" name="sel_dial" aria-label="Phone country code">
+          <option value="+1" selected>United States (+1)</option>
+          <option value="+1-ca">Canada (+1)</option>
+          <option value="+44">United Kingdom (+44)</option>
+          <option value="+49">Germany (+49)</option>
+          <option value="+33">France (+33)</option>
+        </select>
+        <input id="sel-phone" name="sel_phone" type="tel" placeholder="555-0100">
+      </div>
+    </fieldset>
+
+    <!-- Variant C: plain .form-group with separate <select> country code + <input type="tel"> -->
+    <div class="form-group">
+      <label for="plain-dial">Country code</label>
+      <select id="plain-dial" name="plain_dial">
+        <option value="+1" selected>United States (+1)</option>
+        <option value="+44">United Kingdom (+44)</option>
+        <option value="+49">Germany (+49)</option>
+      </select>
+      <label for="plain-phone">Telephone</label>
+      <input id="plain-phone" name="plain_phone" type="tel" placeholder="201-555-0123">
+    </div>
+
+    <!-- Variant D: .q with custom pure-dial combobox trigger (div) + tel input -->
+    <div class="q">
+      <label for="plain-custom-phone">Work phone (custom dial)</label>
+      <div class="row">
+        <div id="plain-custom-dial" class="dial-btn" tabindex="0" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-label="Country dial code">+1</div>
+        <input id="plain-custom-phone" name="plain_custom_phone" type="tel" placeholder="201-555-0123">
+      </div>
+    </div>
+
+    <div class="q">
+      <label for="name">Full name</label>
+      <input id="name" type="text">
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    const COUNTRIES = [
+      { label: 'United States +1', dial: '+1' },
+      { label: 'Canada +1', dial: '+1' },
+      { label: 'United Kingdom +44', dial: '+44' },
+      { label: 'Germany +49', dial: '+49' },
+      { label: 'France +33', dial: '+33' },
+    ];
+
+    function attachDialList(trigger, items, cls, onPick) {
+      let list = null;
+      const close = () => {
+        list?.remove();
+        list = null;
+        trigger.setAttribute('aria-expanded', 'false');
+      };
+      const open = () => {
+        if (list) { close(); return; }
+        list = document.createElement('div');
+        list.className = cls;
+        list.setAttribute('role', 'listbox');
+        for (const c of items) {
+          const opt = document.createElement('div');
+          opt.setAttribute('role', 'option');
+          opt.textContent = c.label;
+          opt.addEventListener('click', () => {
+            onPick(c);
+            close();
+          });
+          list.append(opt);
+        }
+        trigger.parentElement.append(list);
+        trigger.setAttribute('aria-expanded', 'true');
+      };
+      trigger.addEventListener('click', open);
+      trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (!list) open();
+        }
+        if (e.key === 'Escape') close();
+      });
+      document.addEventListener('mousedown', (e) => {
+        if (list && !trigger.parentElement.contains(e.target)) close();
+      });
+    }
+
+    const itiDial = document.getElementById('iti-dial');
+    attachDialList(itiDial, COUNTRIES, 'iti__country-list', (c) => {
+      itiDial.textContent = c.dial;
+    });
+
+    const customDial = document.getElementById('plain-custom-dial');
+    attachDialList(
+      customDial,
+      [{ label: '+1', dial: '+1' }, { label: '+44', dial: '+44' }, { label: '+49', dial: '+49' }],
+      'dial-menu',
+      (c) => { customDial.textContent = c.dial; }
+    );
+
+    window.__submitted = 0;
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+  </script>
+</body>
+</html>

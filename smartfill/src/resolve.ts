@@ -382,7 +382,7 @@ export function resolveField(
         const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
         if (isYesNoQuestion && !/^(yes|no|true|false)\b/i.test(norm(value))) continue;
         if (!fitsOptions(field, cr.rule, value) || saysNothing(field, title, value)) continue;
-        const country = cr.rule.key === 'phone' && field.phoneCountry ? config.profile?.country : undefined;
+        const country = cr.rule.key === 'phone' && field.phoneCountry ? (config.profile?.country || config.profile?.phoneCountryCode) : undefined;
         return { fieldId: field.id, value, type: cr.rule.type, source: 'rule', confidence: conf, ...(country ? { country } : {}) };
       }
     }

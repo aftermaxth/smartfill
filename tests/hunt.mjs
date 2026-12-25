@@ -322,6 +322,45 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: '8',
+    title: 'Phone with country dial-code dropdown (no duplicate +1/+44, select switching, .form-group)',
+    async run({ page, panel, originA, setPanelConfig }) {
+      for (const [profile, wantDial, wantPhoneNoCC] of [
+        [{ fullName: 'Ada Lovelace', country: 'United States', phone: '+12015550199' }, '+1', '2015550199'],
+        [{ fullName: 'Ada Lovelace', country: 'United States', phone: '12015550199' }, '+1', '2015550199'],
+        [{ fullName: 'Ada Lovelace', country: 'United Kingdom', phone: '+44-20-7946-0958' }, '+44', '20-7946-0958'],
+        [{ fullName: 'Ada Lovelace', country: 'United Kingdom', phone: '020 7946 0958' }, '+44', '020 7946 0958'],
+      ]) {
+        await page.goto(`${originA}/hunt-phone-dial.html`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await setPanelConfig({ vars: {}, rules: [], profile });
+        await panel.locator('#scan').click();
+        await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 5);
+        await panel.locator('#go').click();
+        await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+        await page.waitForTimeout(150);
+        const got = await page.evaluate(() => ({
+          itiDial: document.getElementById('iti-dial').textContent.trim(),
+          itiPhone: document.getElementById('iti-phone').value,
+          selDial: document.getElementById('sel-dial').value,
+          selPhone: document.getElementById('sel-phone').value,
+          plainDial: document.getElementById('plain-dial').value,
+          plainPhone: document.getElementById('plain-phone').value,
+          customDial: document.getElementById('plain-custom-dial').textContent.trim(),
+          customPhone: document.getElementById('plain-custom-phone').value,
+          submitted: window.__submitted,
+        }));
+        const digits = (s) => s.replace(/\D/g, '');
+        for (const [k, dial, phone] of [['iti', got.itiDial, got.itiPhone], ['sel', got.selDial, got.selPhone], ['plain', got.plainDial, got.plainPhone], ['custom', got.customDial, got.customPhone]]) {
+          assert.ok(dial.includes(wantDial), `${k} dial expected ${wantDial}, got ${dial}`);
+          assert.ok(!phone.trim().startsWith('+'), `${k} phone must not repeat dial code: ${phone}`);
+          assert.equal(digits(phone), digits(wantPhoneNoCC), `${k} phone expected ${wantPhoneNoCC}, got ${phone}`);
+        }
+        assert.equal(got.submitted, 0);
+      }
+    },
+  },
 ];
 
 async function run() {
