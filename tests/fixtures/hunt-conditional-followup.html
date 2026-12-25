@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Conditional follow-up questions</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    .q { margin: 14px 0; max-width: 480px; }
+    label, legend { font-weight: 600; display: block; margin-bottom: 4px; }
+    .inline-opt { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin-right: 14px; }
+    .followup { border-left: 3px solid #999; padding-left: 12px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Additional Questions</h1>
+  <form id="f">
+    <div class="q">
+      <label for="name">Full name</label>
+      <input id="name" type="text">
+    </div>
+
+    <!-- 10a: Dynamic reveal when "Yes" is selected -->
+    <fieldset class="q">
+      <legend>Will you require visa sponsorship now or in the future?</legend>
+      <label class="inline-opt"><input type="radio" name="sponsorship" value="Yes"> Yes</label>
+      <label class="inline-opt"><input type="radio" name="sponsorship" value="No"> No</label>
+      <div id="spon-followup-wrap" class="followup" hidden>
+        <label for="spon-explain">If yes, please explain your visa sponsorship needs</label>
+        <textarea id="spon-explain" rows="2"></textarea>
+      </div>
+    </fieldset>
+
+    <!-- 10b: Always-visible conditional follow-up (trailing "(if yes)") -->
+    <div class="q">
+      <label for="spon-details">Visa sponsorship details (if yes)</label>
+      <input id="spon-details" type="text">
+    </div>
+
+    <!-- 10c: Dynamic reveal when "Other" is selected -->
+    <div class="q">
+      <label for="source">How did you hear about us?</label>
+      <select id="source" name="source">
+        <option value="">Select...</option>
+        <option value="LinkedIn">LinkedIn</option>
+        <option value="Company website">Company website</option>
+        <option value="Referral">Referral</option>
+        <option value="Other">Other</option>
+      </select>
+      <div id="source-other-wrap" class="followup" hidden>
+        <label for="source-other">If Other, please specify</label>
+        <input id="source-other" type="text">
+      </div>
+    </div>
+
+    <!-- 10d: Always-visible trailing "(if Other)" follow-up -->
+    <div class="q">
+      <label for="source-other-trail">Please specify how you heard about us (if Other)</label>
+      <input id="source-other-trail" type="text">
+    </div>
+
+    <!-- 10e: Always-visible "Degree — if Other, please specify" -->
+    <div class="q">
+      <label for="degree">Degree</label>
+      <select id="degree" name="degree">
+        <option value="">Select...</option>
+        <option value="B.S.">B.S.</option>
+        <option value="M.S.">M.S.</option>
+        <option value="Ph.D.">Ph.D.</option>
+        <option value="Other">Other</option>
+      </select>
+    </div>
+    <div class="q">
+      <label for="degree-other">Degree — if Other, please specify</label>
+      <input id="degree-other" type="text">
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    const sponFollow = document.getElementById('spon-followup-wrap');
+    for (const r of document.querySelectorAll('input[name="sponsorship"]')) {
+      r.addEventListener('change', () => {
+        sponFollow.hidden = r.value !== 'Yes' || !r.checked;
+        if (sponFollow.hidden) document.getElementById('spon-explain').value = '';
+      });
+    }
+
+    const src = document.getElementById('source');
+    const srcOther = document.getElementById('source-other-wrap');
+    src.addEventListener('change', () => {
+      srcOther.hidden = src.value !== 'Other';
+      if (srcOther.hidden) document.getElementById('source-other').value = '';
+    });
+
+    window.__submitted = 0;
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+  </script>
+</body>
+</html>

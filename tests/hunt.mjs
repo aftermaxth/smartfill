@@ -417,6 +417,49 @@ const CHECKS = [
       assert.equal(got.submitted, 0);
     },
   },
+  {
+    id: '10',
+    title: 'Conditional follow-ups (dynamic reveal and trailing if yes / if Other) stay empty',
+    async run({ page, panel, originA, setPanelConfig }) {
+      for (const [profile, expectSpon, expectSource, expectDegree, expectDynVisible] of [
+        [{ fullName: 'Ada Lovelace', sponsorship: 'No', hearAbout: 'LinkedIn', degree: 'B.S.' }, 'No', 'LinkedIn', 'B.S.', false],
+        [{ fullName: 'Ada Lovelace', sponsorship: 'Yes', hearAbout: 'Other', degree: 'Other' }, 'Yes', 'Other', 'Other', true],
+      ]) {
+        await page.goto(`${originA}/hunt-conditional-followup.html`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await setPanelConfig({ vars: {}, rules: [], profile });
+        await panel.locator('#scan').click();
+        await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 7);
+        await panel.locator('#go').click();
+        await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+        await page.waitForTimeout(200);
+        const got = await page.evaluate(() => ({
+          spon: document.querySelector('input[name="sponsorship"]:checked')?.value || '',
+          sponExplain: document.getElementById('spon-explain').value,
+          sponExplainHidden: document.getElementById('spon-followup-wrap').hidden,
+          sponDetails: document.getElementById('spon-details').value,
+          source: document.getElementById('source').value,
+          sourceOther: document.getElementById('source-other').value,
+          sourceOtherHidden: document.getElementById('source-other-wrap').hidden,
+          sourceOtherTrail: document.getElementById('source-other-trail').value,
+          degree: document.getElementById('degree').value,
+          degreeOther: document.getElementById('degree-other').value,
+          submitted: window.__submitted,
+        }));
+        assert.equal(got.spon, expectSpon);
+        assert.equal(got.sponExplainHidden, !expectDynVisible);
+        assert.equal(got.sponExplain, '');
+        assert.equal(got.sponDetails, '', 'conditional "if yes" follow-up must stay empty');
+        assert.equal(got.source, expectSource);
+        assert.equal(got.sourceOtherHidden, !expectDynVisible);
+        assert.equal(got.sourceOther, '');
+        assert.equal(got.sourceOtherTrail, '', 'conditional "if Other" follow-up must stay empty');
+        assert.equal(got.degree, expectDegree);
+        assert.equal(got.degreeOther, '', 'degree "if Other" follow-up must stay empty');
+        assert.equal(got.submitted, 0);
+      }
+    },
+  },
 ];
 
 async function run() {

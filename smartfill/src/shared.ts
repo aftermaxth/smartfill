@@ -436,7 +436,7 @@ export function isLetterField(f: Pick<FieldIR, 'kind' | 'protected' | 'label'>):
  * when the answer above is known and the follow-up does not name it.
  */
 export function followUpIsMoot(title: string, answerAbove: string): boolean {
-  if (!answerAbove || !/^\W*(optional\W+)?(if (yes|no|other|so|you (selected|answered|chose|checked)|["\u201c'\u2018])|other\W*$)/i.test(title)) return false;
+  if (!answerAbove || !/(?:^\W*(optional\W+)?(if (yes|no|other|so|you (selected|answered|chose|checked)|["\u201c'\u2018])|other\W*$)|(\(|—|–|-|,)\s*(required\s+)?if\s+(yes|no|other|so)\b)/i.test(title)) return false;
   if (/^\W*(optional\W+)?if so\b/i.test(title)) return /^(no|false|none)\b/i.test(answerAbove);
   return !answerAbove.split(/\s*[;,]\s*/).some((a) => containsWord(title, a) || containsWord(title, /^(yes|no|other)\b/i.exec(a)?.[0] ?? ''));
 }
