@@ -361,6 +361,62 @@ const CHECKS = [
       }
     },
   },
+  {
+    id: '9',
+    title: 'Add-another education and work blocks do not duplicate first block answers',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-add-another.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [],
+        profile: {
+          fullName: 'Ada Lovelace',
+          school: 'Stevens Institute of Technology',
+          degree: "Bachelor's",
+          major: 'Computer Science',
+          eduStartDate: '2025-09-01',
+          eduEndDate: '2029-05-15',
+          currentCompany: 'Analytical Engines',
+          currentTitle: 'Software Engineer',
+          startDate: '2027-05-18',
+        },
+      });
+      await page.locator('#add-edu').click();
+      await page.locator('#add-work').click();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 16);
+      await panel.locator('#go').click();
+      await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      const got = await page.evaluate(() => ({
+        name: document.getElementById('name').value,
+        edu: [...document.querySelectorAll('.edu-block')].map((b) => ({
+          school: b.querySelector('[data-f="school"]').value,
+          degree: b.querySelector('[data-f="degree"]').value,
+          major: b.querySelector('[data-f="major"]').value,
+          start: b.querySelector('[data-f="start"]').value,
+          end: b.querySelector('[data-f="end"]').value,
+        })),
+        work: [...document.querySelectorAll('.work-block')].map((b) => ({
+          company: b.querySelector('[data-f="company"]').value,
+          title: b.querySelector('[data-f="title"]').value,
+          start: b.querySelector('[data-f="start"]').value,
+        })),
+        submitted: window.__submitted,
+      }));
+      assert.equal(got.name, 'Ada Lovelace');
+      assert.equal(got.edu[0].school, 'Stevens Institute of Technology');
+      assert.equal(got.edu[0].degree, "Bachelor's");
+      assert.equal(got.edu[0].major, 'Computer Science');
+      assert.equal(got.edu[0].start, '2025-09-01');
+      assert.deepEqual(got.edu[1], { school: '', degree: '', major: '', start: '', end: '' }, 'second education block must not copy first');
+      assert.equal(got.work[0].company, 'Analytical Engines');
+      assert.equal(got.work[0].title, 'Software Engineer');
+      assert.deepEqual(got.work[1], { company: '', title: '', start: '' }, 'second work block must not copy first');
+      assert.equal(got.submitted, 0);
+    },
+  },
 ];
 
 async function run() {

@@ -1473,6 +1473,43 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     return { ir, el, anchor, groupEls, phoneCountryEl };
   });
 
+  // Detect repeating sibling blocks ("Add another" education/work) purely structurally so
+  // profile defaults and site memory fill only the first block (repeatIndex === 0).
+  const byParent = new Map<Element, Map<Element, SensedField[]>>();
+  for (const f of fields) {
+    for (let cur: Element | null = f.anchor; cur && cur.parentElement && !cur.matches('form, body, html'); cur = cur.parentElement) {
+      const parent = cur.parentElement;
+      if (parent.matches('body, html')) break;
+      let children = byParent.get(parent);
+      if (!children) byParent.set(parent, (children = new Map()));
+      let bucket = children.get(cur);
+      if (!bucket) children.set(cur, (bucket = []));
+      bucket.push(f);
+    }
+  }
+  const assigned = new Set<SensedField>();
+  const keyOf = (list: SensedField[]) =>
+    list.map((f) => `${f.ir.kind}:${(f.ir.label.split(' | ')[0] ?? '').trim().toLowerCase()}`).join('|');
+  for (const children of byParent.values()) {
+    const groups = new Map<string, SensedField[][]>();
+    for (const list of children.values()) {
+      if (list.length < 2 || list.some((f) => assigned.has(f))) continue;
+      const k = keyOf(list);
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = []));
+      g.push(list);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.forEach((list, idx) => {
+        for (const f of list) {
+          f.ir.repeatIndex = idx;
+          assigned.add(f);
+        }
+      });
+    }
+  }
+
   // Pass 3: collect visible CTA states (never clicked, observed for verification)
   const ctas: CtaState[] = [];
   const ctaEls: Element[] = [];

@@ -355,9 +355,12 @@ export function resolveField(
     return { fieldId: field.id, value: ov, source: 'override', confidence: 1 };
   }
 
-  const mem = memory[memoryKey(origin, field.signature)];
-  if (mem && mem.value !== '') {
-    return { fieldId: field.id, value: mem.value, source: 'memory', confidence: 0.98 };
+  const isRepeat = (field.repeatIndex ?? 0) > 0;
+  if (!isRepeat) {
+    const mem = memory[memoryKey(origin, field.signature)];
+    if (mem && mem.value !== '') {
+      return { fieldId: field.id, value: mem.value, source: 'memory', confidence: 0.98 };
+    }
   }
 
   const unitHave = tokenize(`${field.suffix} ${field.prompt}`);
@@ -394,20 +397,23 @@ export function resolveField(
   if (explicitOrAnswer) return explicitOrAnswer;
 
   // Date-range availability window matching (using saved startDate/endDate).
-  const availMatch = resolveAvailabilityWindow(field, fullHaystack, config.profile);
+  const availMatch = isRepeat ? null : resolveAvailabilityWindow(field, fullHaystack, config.profile);
   if (availMatch) {
     return { fieldId: field.id, value: availMatch, type: 'choice', source: 'rule', confidence: 0.9 };
   }
 
-  // General profile rules.
+  // General profile rules (first entry only for repeating "Add another" blocks).
   // What the question itself says comes before what stands around it, whoever wrote the rule.
-  const profileHit = tryRules(-Infinity, -1, 'own words') ?? tryRules(-0.99, Infinity, 'words around it') ?? tryRules(-Infinity, -1, 'words around it');
+  const profileHit = isRepeat
+    ? tryRules(-0.99, Infinity, 'words around it')
+    : (tryRules(-Infinity, -1, 'own words') ?? tryRules(-0.99, Infinity, 'words around it') ?? tryRules(-Infinity, -1, 'words around it'));
   if (profileHit) return profileHit;
 
   // Fuzzy token fallback (prioritizing reworded saved answers before generic rules).
   const fieldTokens = tokenize(`${field.label} ${field.prefix} ${field.suffix}`);
   let best: { rule: Rule; score: number } | null = null;
   for (const cr of compiled) {
+    if (isRepeat && (cr.rule.priority ?? 0) <= -1) continue;
     if (!unitOk(cr, unitHave)) continue;
     // "^date" means a question that starts with it: one common word must not reach "What date will you complete your degree?".
     if (/^\^/.test(cr.rule.match) && meaningful(cr.tokens).size < 2) continue;

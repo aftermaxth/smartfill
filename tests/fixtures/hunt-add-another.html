@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Add another education and work</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    section { border: 1px solid #ccc; padding: 14px; margin: 16px 0; max-width: 480px; }
+    .edu-block, .work-block { border-top: 1px dashed #aaa; padding-top: 10px; margin-top: 10px; }
+    .edu-block:first-of-type, .work-block:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+    .q { margin: 10px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 3px; }
+    button[type="button"] { margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Experience &amp; Education</h1>
+  <form id="f">
+    <div class="q">
+      <label for="name">Full name</label>
+      <input id="name" name="name" type="text">
+    </div>
+
+    <section class="education-section" aria-label="Education">
+      <h2>Education</h2>
+      <div id="edu-list">
+        <div class="edu-block" data-index="0">
+          <h3>Education 1</h3>
+          <div class="q">
+            <label for="edu-school-0">School</label>
+            <input id="edu-school-0" name="education_school" data-f="school" type="text">
+          </div>
+          <div class="q">
+            <label for="edu-degree-0">Degree</label>
+            <select id="edu-degree-0" name="education_degree" data-f="degree">
+              <option value="">Select degree</option>
+              <option value="Associate's">Associate's</option>
+              <option value="Bachelor's">Bachelor's</option>
+              <option value="Master's">Master's</option>
+              <option value="Ph.D.">Ph.D.</option>
+            </select>
+          </div>
+          <div class="q">
+            <label for="edu-major-0">Field of study</label>
+            <input id="edu-major-0" name="education_major" data-f="major" type="text">
+          </div>
+          <div class="q">
+            <label for="edu-start-0">Start date</label>
+            <input id="edu-start-0" name="education_start" data-f="start" type="date">
+          </div>
+          <div class="q">
+            <label for="edu-end-0">End date</label>
+            <input id="edu-end-0" name="education_end" data-f="end" type="date">
+          </div>
+        </div>
+      </div>
+      <button type="button" id="add-edu">Add another education</button>
+    </section>
+
+    <section class="work-history-section" aria-label="Work History">
+      <h2>Work History</h2>
+      <div id="work-list">
+        <div class="work-block" data-index="0">
+          <h3>Position 1</h3>
+          <div class="q">
+            <label for="work-company-0">Company name</label>
+            <input id="work-company-0" name="work_company" data-f="company" type="text">
+          </div>
+          <div class="q">
+            <label for="work-title-0">Job title</label>
+            <input id="work-title-0" name="work_title" data-f="title" type="text">
+          </div>
+          <div class="q">
+            <label for="work-start-0">Start date</label>
+            <input id="work-start-0" name="work_start" data-f="start" type="date">
+          </div>
+        </div>
+      </div>
+      <button type="button" id="add-work">Add another position</button>
+    </section>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    let eduCount = 1;
+    let workCount = 1;
+
+    document.getElementById('add-edu').addEventListener('click', () => {
+      const i = eduCount++;
+      const div = document.createElement('div');
+      div.className = 'edu-block';
+      div.dataset.index = String(i);
+      div.innerHTML = `
+        <h3>Education ${i + 1}</h3>
+        <div class="q">
+          <label for="edu-school-${i}">School</label>
+          <input id="edu-school-${i}" name="education_school" data-f="school" type="text">
+        </div>
+        <div class="q">
+          <label for="edu-degree-${i}">Degree</label>
+          <select id="edu-degree-${i}" name="education_degree" data-f="degree">
+            <option value="">Select degree</option>
+            <option value="Associate's">Associate's</option>
+            <option value="Bachelor's">Bachelor's</option>
+            <option value="Master's">Master's</option>
+            <option value="Ph.D.">Ph.D.</option>
+          </select>
+        </div>
+        <div class="q">
+          <label for="edu-major-${i}">Field of study</label>
+          <input id="edu-major-${i}" name="education_major" data-f="major" type="text">
+        </div>
+        <div class="q">
+          <label for="edu-start-${i}">Start date</label>
+          <input id="edu-start-${i}" name="education_start" data-f="start" type="date">
+        </div>
+        <div class="q">
+          <label for="edu-end-${i}">End date</label>
+          <input id="edu-end-${i}" name="education_end" data-f="end" type="date">
+        </div>
+      `;
+      document.getElementById('edu-list').append(div);
+    });
+
+    document.getElementById('add-work').addEventListener('click', () => {
+      const i = workCount++;
+      const div = document.createElement('div');
+      div.className = 'work-block';
+      div.dataset.index = String(i);
+      div.innerHTML = `
+        <h3>Position ${i + 1}</h3>
+        <div class="q">
+          <label for="work-company-${i}">Company name</label>
+          <input id="work-company-${i}" name="work_company" data-f="company" type="text">
+        </div>
+        <div class="q">
+          <label for="work-title-${i}">Job title</label>
+          <input id="work-title-${i}" name="work_title" data-f="title" type="text">
+        </div>
+        <div class="q">
+          <label for="work-start-${i}">Start date</label>
+          <input id="work-start-${i}" name="work_start" data-f="start" type="date">
+        </div>
+      `;
+      document.getElementById('work-list').append(div);
+    });
+
+    window.__submitted = 0;
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+  </script>
+</body>
+</html>

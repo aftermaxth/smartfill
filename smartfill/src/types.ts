@@ -24,6 +24,8 @@ export interface FieldIR {
   multi?: boolean;
   /** Current country/dial text when an intl-tel country picker is paired with a Phone input. */
   phoneCountry?: string;
+  /** Zero-based index when a field belongs to a repeating sibling block (e.g. "Add another" education/work). */
+  repeatIndex?: number;
   value: string;
   required: boolean;
   protected: boolean;
