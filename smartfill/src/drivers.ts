@@ -507,6 +507,90 @@ async function pickSuggestion(inp: HTMLInputElement, box: Element, val: string):
   return null;
 }
 
+async function pickCalendarPopupDate(inp: HTMLInputElement, iso: string): Promise<string> {
+  const [yStr, mStr, dStr] = iso.split('-');
+  const wantY = Number(yStr);
+  const wantM = Number(mStr) - 1;
+  const wantD = Number(dStr);
+  const before = new Set(queryAllDeep('[role="dialog"]').filter(isBoxVisible));
+  const findDialog = (): Element | null => {
+    const ctrlId = inp.getAttribute('aria-controls');
+    if (ctrlId) {
+      const c = document.getElementById(ctrlId);
+      if (c && isBoxVisible(c)) return c;
+    }
+    const local = inp.parentElement?.querySelector('[role="dialog"]');
+    if (local && isBoxVisible(local)) return local;
+    return queryAllDeep('[role="dialog"]').find((d) => isBoxVisible(d) && !before.has(d)) ?? null;
+  };
+  let dialog = findDialog();
+  if (!dialog) {
+    safeClick(inp);
+    for (const end = performance.now() + 300; !dialog && performance.now() < end; ) {
+      await sleep(20);
+      dialog = findDialog();
+    }
+  }
+  if (!dialog) throw new NoMatchError('Calendar popup did not open');
+
+  const monthIdx = (name: string) => MONTHS.findIndex((m) => m.startsWith(name.toLowerCase().slice(0, 3)));
+  const readMonthYear = (root: Element): { y: number; m: number } | null => {
+    const cands = [
+      ...root.querySelectorAll('[class*="title"], [class*="header"], [class*="head"], [role="heading"], h1, h2, h3'),
+      root,
+    ];
+    for (const el of cands) {
+      const t = norm(el.textContent);
+      let hit = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{4})\b/i.exec(t);
+      if (hit) {
+        const mi = monthIdx(hit[1]!);
+        if (mi >= 0) return { m: mi, y: Number(hit[2]) };
+      }
+      hit = /\b(\d{4})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.exec(t);
+      if (hit) {
+        const mi = monthIdx(hit[2]!);
+        if (mi >= 0) return { m: mi, y: Number(hit[1]) };
+      }
+    }
+    return null;
+  };
+
+  for (let step = 0; step < 60; step++) {
+    const cur = readMonthYear(dialog);
+    if (!cur) break;
+    if (cur.y === wantY && cur.m === wantM) {
+      const byAttr = dialog.querySelector(`[data-date="${CSS.escape(iso)}"]`) as HTMLElement | null;
+      const btns = [...dialog.querySelectorAll('button, [role="gridcell"]')].filter(
+        (b) =>
+          isBoxVisible(b) &&
+          !(b as HTMLButtonElement).disabled &&
+          b.getAttribute('aria-disabled') !== 'true' &&
+          !/outside|other-month|muted|disabled/i.test(String(b.getAttribute('class') ?? ''))
+      );
+      const dayEl =
+        (byAttr && isBoxVisible(byAttr) && !(byAttr as HTMLButtonElement).disabled ? byAttr : null) ??
+        (btns.find((b) => norm(b.textContent) === String(wantD)) as HTMLElement | undefined);
+      if (!dayEl) break;
+      safeClick(dayEl);
+      await sleep(20);
+      return iso;
+    }
+    const delta = wantY * 12 + wantM - (cur.y * 12 + cur.m);
+    const navBtns = [...dialog.querySelectorAll('button, [role="button"]')].filter(
+      (b) => isBoxVisible(b) && !(b as HTMLButtonElement).disabled && b.getAttribute('aria-disabled') !== 'true'
+    ) as HTMLElement[];
+    const navLabel = (b: Element) => norm(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent).toLowerCase();
+    const target = navBtns.find((b) =>
+      delta < 0 ? /\b(prev|previous|back|last month)\b|^[<‹←]$/.test(navLabel(b)) : /\b(next|forward)\b|^[>›→]$/.test(navLabel(b))
+    );
+    if (!target) break;
+    safeClick(target);
+    await sleep(10);
+  }
+  emitKeys(inp, 'Escape');
+  throw new NoMatchError(`Could not pick ${iso} from calendar`);
+}
+
 const DRIVERS: Driver[] = [
   {
     id: 'math',
@@ -749,17 +833,27 @@ const DRIVERS: Driver[] = [
     read: (f) => norm((f.el as HTMLInputElement).value),
     write: async (f, val) => {
       const inp = f.el as HTMLInputElement;
+      if (inp.readOnly && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        return pickCalendarPopupDate(inp, val);
+      }
       focusEl(inp);
       let formatted = val;
-      if (inp.type !== 'date' && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      if (inp.type === 'month' && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
+        formatted = val.slice(0, 7);
+      } else if (inp.type !== 'date' && /^\d{4}-\d{2}-\d{2}$/.test(val)) {
         const [y, m, d] = val.split('-');
         const ph = (inp.placeholder || '').toLowerCase();
-        formatted = ph.startsWith('dd') ? `${d}/${m}/${y}` : ph.startsWith('yyyy') ? val : `${m}/${d}/${y}`;
+        if (/^mm\s*[/.-]\s*yyyy\b/.test(ph) || (!ph.startsWith('dd') && !ph.startsWith('mm/dd') && !ph.startsWith('yyyy') && /(?<![a-z0-9/.-])mm\s*[/.-]\s*yyyy\b/i.test(f.ir.label))) {
+          formatted = `${m}/${y}`;
+        } else {
+          formatted = ph.startsWith('dd') ? `${d}/${m}/${y}` : ph.startsWith('yyyy') ? val : `${m}/${d}/${y}`;
+        }
       }
       setNativeValue(inp, formatted);
       // The calendar opened with the box: left open, it covers the questions below.
-      if (inp.type !== 'date') emitKeys(inp, 'Escape');
+      if (inp.type !== 'date' && inp.type !== 'month') emitKeys(inp, 'Escape');
       inp.dispatchEvent(new Event('blur', { bubbles: true }));
+      return formatted;
     },
   },
   {

@@ -281,7 +281,7 @@ function adaptRuleValue(
     }
   }
 
-  if (rule.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) && field.kind !== 'select') {
+  if (rule.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) && field.kind !== 'select' && field.kind !== 'date') {
     const [year, monStr] = value.trim().split('-');
     const monthName = MONTHS[Number(monStr) - 1] ?? '';
     const isMonthField =

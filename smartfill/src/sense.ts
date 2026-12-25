@@ -190,7 +190,13 @@ function datePartTitle(el: Element): string {
     const title = box.id ? norm(root.querySelector(`label[for="${CSS.escape(box.id)}"]`)?.textContent) : '';
     if (!title) continue;
     const texts = [...el.options].map((o) => norm(o.text));
-    const part = texts.includes('January') ? 'month' : texts.some((t) => /^(19|20)\d\d$/.test(t)) ? 'year' : '';
+    const part = texts.includes('January')
+      ? 'month'
+      : texts.some((t) => /^(19|20)\d\d$/.test(t))
+      ? 'year'
+      : texts.filter((t) => /^\d{1,2}$/.test(t)).length >= 28
+      ? 'day'
+      : '';
     return part && box.querySelectorAll('select').length <= 3 ? `${title.replace(/\s*\*$/, '')} ${part}` : '';
   }
   return '';
@@ -604,7 +610,7 @@ function detectKind(el: Element): FieldKind {
     return 'choice';
   }
   if (el.matches('[role="radiogroup"], [role="radio"], [role="checkbox"]')) return 'choice';
-  if (el instanceof HTMLInputElement && (el.type === 'date' || isDatePicker(el))) return 'date';
+  if (el instanceof HTMLInputElement && (el.type === 'date' || el.type === 'month' || isDatePicker(el))) return 'date';
   if ((el as HTMLElement).isContentEditable || el.getAttribute('role') === 'textbox') return 'editable';
   return 'input';
 }
@@ -612,7 +618,7 @@ function detectKind(el: Element): FieldKind {
 /** A text box with a calendar behind it: it turns anything but a whole date into a date of its own choosing ("2029" into 12/31/2028). */
 function isDatePicker(el: HTMLInputElement): boolean {
   if (el.type !== 'text' || /\bto\b|[-–]\s*(mm|dd|end)/i.test(el.placeholder)) return false;
-  return Boolean(el.closest('.react-datepicker__input-container')) || /^((pick|select|choose) (a )?date|mm\s*[/.-]\s*dd\s*[/.-]\s*yyyy|dd\s*[/.-]\s*mm\s*[/.-]\s*yyyy)\b/i.test(el.placeholder.trim());
+  return Boolean(el.closest('.react-datepicker__input-container')) || /^((pick|select|choose) (a )?date|mm\s*[/.-]\s*dd\s*[/.-]\s*yyyy|dd\s*[/.-]\s*mm\s*[/.-]\s*yyyy|mm\s*[/.-]\s*yyyy)\b/i.test(el.placeholder.trim());
 }
 
 /** An empty-valued first option ("Month", "Select...", "--") or a disabled one is a placeholder, not a choice. */
@@ -1101,8 +1107,8 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
 
     if (el instanceof HTMLInputElement) {
       if (['hidden', 'submit', 'button', 'reset', 'image'].includes(el.type)) continue;
-      // Steppers often use a read-only box driven by +/- buttons; those are still answerable.
-      if (el.disabled || (el.readOnly && el.getAttribute('role') !== 'spinbutton')) continue;
+      // Steppers often use a read-only box driven by +/- buttons; calendar popup triggers open a month grid.
+      if (el.disabled || (el.readOnly && el.getAttribute('role') !== 'spinbutton' && !isDatePicker(el))) continue;
       if (el.getAttribute('aria-hidden') === 'true' && !el.closest(MATH_WRAPPER_SEL)) continue;
     }
     // Anti-spam "honeypot" boxes sit in a container nobody can see (faded out, clipped away, off the page). A person

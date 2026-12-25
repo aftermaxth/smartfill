@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Date widgets</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    .q { margin: 14px 0; max-width: 440px; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    .inline-group { display: flex; gap: 8px; }
+    .cal-wrap { position: relative; display: inline-block; }
+    .cal-popup {
+      position: absolute; top: 100%; left: 0; z-index: 50;
+      background: #fff; border: 1px solid #999; padding: 8px; width: 240px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+    .cal-grid button { padding: 4px 0; border: 1px solid transparent; background: #f6f6f6; cursor: pointer; }
+    .cal-grid button:hover { border-color: #333; }
+    .cal-dow { font-size: 11px; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Application Dates</h1>
+  <form id="f">
+    <!-- 7a: Masked MM/DD/YYYY inputs (auto-insert slashes, reject ISO YYYY-MM-DD) -->
+    <div class="q">
+      <label for="masked-start">Earliest start date</label>
+      <input id="masked-start" type="text" placeholder="MM/DD/YYYY" maxlength="10" inputmode="numeric">
+      <small id="masked-start-err" style="color:#b00"></small>
+    </div>
+    <div class="q">
+      <label for="masked-end-label">Availability end date (MM/DD/YYYY)</label>
+      <input id="masked-end-label" type="text" placeholder="Enter date" maxlength="10" inputmode="numeric">
+      <small id="masked-end-label-err" style="color:#b00"></small>
+    </div>
+
+    <!-- 7b: Month and year only -->
+    <div class="q">
+      <label for="edu-start-my-text">Education start date (MM/YYYY)</label>
+      <input id="edu-start-my-text" type="text" placeholder="MM/YYYY" maxlength="7" inputmode="numeric">
+    </div>
+    <div class="q">
+      <label for="edu-end-month">Education end date</label>
+      <input id="edu-end-month" type="month">
+    </div>
+    <div class="q">
+      <label for="edu-start-my-wrap">Education start date</label>
+      <div id="edu-start-my-wrap" class="inline-group">
+        <select id="edu-sm" class="m"></select>
+        <select id="edu-sy" class="y"></select>
+      </div>
+    </div>
+
+    <!-- 7c: Three separate <select> lists (Month, Day, Year) -->
+    <div class="q">
+      <label for="start-mdy-wrap">When can you start?</label>
+      <div id="start-mdy-wrap" class="inline-group">
+        <select id="start-m" class="m"></select>
+        <select id="start-d" class="d"></select>
+        <select id="start-y" class="y"></select>
+      </div>
+    </div>
+    <fieldset class="q">
+      <legend>Availability end date</legend>
+      <div class="inline-group">
+        <select id="end-m" class="m" aria-label="Month"></select>
+        <select id="end-d" class="d" aria-label="Day"></select>
+        <select id="end-y" class="y" aria-label="Year"></select>
+      </div>
+    </fieldset>
+
+    <!-- 7d: Calendar pop-up (readonly trigger opening a month grid with prev/next buttons) -->
+    <div class="q">
+      <label for="cal-start">Earliest start date (calendar)</label>
+      <div class="cal-wrap">
+        <input id="cal-start" type="text" readonly placeholder="Select a date" aria-haspopup="dialog" aria-expanded="false">
+      </div>
+    </div>
+
+    <div class="q">
+      <label for="name">Full name</label>
+      <input id="name" type="text">
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    const MONTHS = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    for (const s of document.querySelectorAll('select.m')) {
+      s.innerHTML = '<option value="">Month</option>' + MONTHS.map((m) => `<option value="${m}">${m}</option>`).join('');
+    }
+    for (const s of document.querySelectorAll('select.d')) {
+      s.innerHTML = '<option value="">Day</option>' + Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+    }
+    for (const s of document.querySelectorAll('select.y')) {
+      s.innerHTML = '<option value="">Year</option>' + Array.from({ length: 20 }, (_, i) => `<option value="${2018 + i}">${2018 + i}</option>`).join('');
+    }
+
+    // Masked MM/DD/YYYY behavior: strips non-digits and auto-inserts slashes; rejects non-MM/DD/YYYY on blur.
+    function attachMdyMask(id) {
+      const inp = document.getElementById(id);
+      const err = document.getElementById(id + '-err');
+      inp.addEventListener('input', () => {
+        const digits = inp.value.replace(/\D/g, '').slice(0, 8);
+        let out = digits;
+        if (digits.length > 4) out = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+        else if (digits.length > 2) out = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+        if (inp.value !== out) inp.value = out;
+        if (err) err.textContent = '';
+      });
+      inp.addEventListener('blur', () => {
+        if (!inp.value) return;
+        const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(inp.value);
+        const mm = m ? Number(m[1]) : 0;
+        const dd = m ? Number(m[2]) : 0;
+        const yyyy = m ? Number(m[3]) : 0;
+        const dt = m ? new Date(Date.UTC(yyyy, mm - 1, dd)) : null;
+        const valid = Boolean(
+          dt && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 &&
+          dt.getUTCFullYear() === yyyy && dt.getUTCMonth() === mm - 1 && dt.getUTCDate() === dd
+        );
+        if (!valid) {
+          if (err) err.textContent = 'Use MM/DD/YYYY';
+          inp.value = '';
+        }
+      });
+    }
+    attachMdyMask('masked-start');
+    attachMdyMask('masked-end-label');
+
+    // Masked MM/YYYY behavior
+    const myText = document.getElementById('edu-start-my-text');
+    myText.addEventListener('input', () => {
+      const digits = myText.value.replace(/\D/g, '').slice(0, 6);
+      const out = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+      if (myText.value !== out) myText.value = out;
+    });
+    myText.addEventListener('blur', () => {
+      if (myText.value && !/^(0[1-9]|1[0-2])\/\d{4}$/.test(myText.value)) {
+        myText.value = '';
+      }
+    });
+
+    // Calendar popup (starts on March 2027 so selecting 2027-05-18 requires clicking Next twice)
+    const calInput = document.getElementById('cal-start');
+    let calPopup = null;
+    let viewYear = 2027;
+    let viewMonth = 2; // 0-indexed March
+    function closeCal() {
+      calPopup?.remove();
+      calPopup = null;
+      calInput.setAttribute('aria-expanded', 'false');
+    }
+    function renderCal() {
+      if (!calPopup) {
+        calPopup = document.createElement('div');
+        calPopup.className = 'cal-popup';
+        calPopup.setAttribute('role', 'dialog');
+        calPopup.setAttribute('aria-label', 'Choose date');
+        calInput.parentElement.appendChild(calPopup);
+        calInput.setAttribute('aria-expanded', 'true');
+      }
+      calPopup.innerHTML = '';
+      const head = document.createElement('div');
+      head.className = 'cal-head';
+      const prev = document.createElement('button');
+      prev.type = 'button';
+      prev.textContent = '<';
+      prev.setAttribute('aria-label', 'Previous month');
+      prev.addEventListener('click', () => {
+        viewMonth--;
+        if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+        renderCal();
+      });
+      const title = document.createElement('span');
+      title.className = 'cal-title';
+      title.textContent = `${MONTHS[viewMonth]} ${viewYear}`;
+      const next = document.createElement('button');
+      next.type = 'button';
+      next.textContent = '>';
+      next.setAttribute('aria-label', 'Next month');
+      next.addEventListener('click', () => {
+        viewMonth++;
+        if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+        renderCal();
+      });
+      head.append(prev, title, next);
+      calPopup.append(head);
+
+      const grid = document.createElement('div');
+      grid.className = 'cal-grid';
+      for (const dow of ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']) {
+        const d = document.createElement('div');
+        d.className = 'cal-dow';
+        d.textContent = dow;
+        grid.append(d);
+      }
+      const firstDow = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+      for (let i = 0; i < firstDow; i++) grid.append(document.createElement('div'));
+      for (let day = 1; day <= daysInMonth; day++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = String(day);
+        const mm = String(viewMonth + 1).padStart(2, '0');
+        const dd = String(day).padStart(2, '0');
+        btn.dataset.date = `${viewYear}-${mm}-${dd}`;
+        btn.addEventListener('click', () => {
+          calInput.value = `${mm}/${dd}/${viewYear}`;
+          calInput.dispatchEvent(new Event('input', { bubbles: true }));
+          calInput.dispatchEvent(new Event('change', { bubbles: true }));
+          closeCal();
+        });
+        grid.append(btn);
+      }
+      calPopup.append(grid);
+    }
+    calInput.addEventListener('click', () => {
+      if (calPopup) closeCal();
+      else renderCal();
+    });
+    calInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeCal();
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); renderCal(); }
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (calPopup && !calInput.parentElement.contains(e.target)) closeCal();
+    });
+
+    window.__submitted = 0;
+    document.getElementById('f').addEventListener('submit', (e) => { e.preventDefault(); window.__submitted++; });
+  </script>
+</body>
+</html>
