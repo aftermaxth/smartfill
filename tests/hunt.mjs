@@ -62,6 +62,43 @@ function startServers() {
 
 const CHECKS = [
   {
+    id: '1',
+    title: 'Shared name radios and checkboxes across fieldsets, role=group, and plain divs',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-shared-name.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [
+          { match: 'relocate to boston', value: 'Yes' },
+          { match: 'travel up to 20', value: 'Yes' },
+          { match: 'experience with typescript', value: 'Yes' },
+          { match: 'experience with rust', value: 'Yes' },
+          { match: 'which office locations', value: 'Boston' },
+          { match: 'which team tracks', value: 'Frontend' },
+          { match: 'morning interviews', value: 'Yes' },
+          { match: 'require sponsorship', value: 'No' },
+          { match: 'authorized to work', value: 'Yes' },
+          { match: 'start in may 2027', value: 'Yes' },
+          { match: 'currently enrolled', value: 'No' },
+        ],
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 12, null, { timeout: 8000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('#f2-no')?.checked, null, { timeout: 8000 });
+      await page.waitForTimeout(200);
+      const dom = await page.evaluate(() => ({
+        checked: [...document.querySelectorAll('input:checked')].map((x) => x.id).sort(),
+        aria: [...document.querySelectorAll('[role=radio][aria-checked="true"]')].map((x) => x.id).sort(),
+        sub: window.__submitted,
+      }));
+      assert.deepEqual(dom.checked, ['cb-relocate', 'cb-rust', 'cb-travel', 'cb-ts', 'f1-yes', 'f2-no', 'fs-am', 'loc-bos', 'team-web']);
+      assert.deepEqual(dom.aria, ['rg-auth-yes', 'rg-visa-no']);
+      assert.equal(dom.sub, 0);
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {

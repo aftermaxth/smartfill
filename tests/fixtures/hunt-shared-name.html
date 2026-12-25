@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shared Name Choices - Acme Careers</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .question, fieldset, [role="group"], [role="radiogroup"] { margin: 16px 0; padding: 12px; border: 1px solid #d1d5db; border-radius: 6px; }
+    .question-title { display: block; font-weight: 600; margin-bottom: 8px; }
+    .opt { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+    h3 { margin: 0 0 8px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>Application Questions</h1>
+
+  <!-- Primary application form: valid HTML where checkboxes share name attributes across separate questions -->
+  <form id="main-form" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- Variant A: single-checkbox questions in div[role="group"] sharing name="Yes" -->
+    <div role="group" aria-labelledby="g-relocate-lbl" class="question">
+      <div id="g-relocate-lbl" class="question-title">Are you willing to relocate to Boston?</div>
+      <div class="opt">
+        <input type="checkbox" id="cb-relocate" name="Yes" value="Yes">
+        <label for="cb-relocate">Yes</label>
+      </div>
+    </div>
+
+    <div role="group" aria-labelledby="g-travel-lbl" class="question">
+      <div id="g-travel-lbl" class="question-title">Are you able to travel up to 20%?</div>
+      <div class="opt">
+        <input type="checkbox" id="cb-travel" name="Yes" value="Yes">
+        <label for="cb-travel">Yes</label>
+      </div>
+    </div>
+
+    <!-- Variant B: single-checkbox questions in plain div wrappers sharing name="answer" -->
+    <div class="question">
+      <h3>Do you have experience with TypeScript?</h3>
+      <div class="opt">
+        <input type="checkbox" id="cb-ts" name="answer" value="Yes">
+        <label for="cb-ts">Yes</label>
+      </div>
+    </div>
+
+    <div class="question">
+      <h3>Do you have experience with Rust?</h3>
+      <div class="opt">
+        <input type="checkbox" id="cb-rust" name="answer" value="Yes">
+        <label for="cb-rust">Yes</label>
+      </div>
+    </div>
+
+    <!-- Variant C: multi-checkbox questions in plain div wrappers sharing name="choice" -->
+    <div class="question-wrap">
+      <h3>Which office locations work for you?</h3>
+      <div class="opt"><input type="checkbox" id="loc-bos" name="choice" value="Boston"><label for="loc-bos">Boston</label></div>
+      <div class="opt"><input type="checkbox" id="loc-nyc" name="choice" value="New York"><label for="loc-nyc">New York</label></div>
+    </div>
+
+    <div class="question-wrap">
+      <h3>Which team tracks interest you?</h3>
+      <div class="opt"><input type="checkbox" id="team-sys" name="choice" value="Systems"><label for="team-sys">Systems</label></div>
+      <div class="opt"><input type="checkbox" id="team-web" name="choice" value="Frontend"><label for="team-web">Frontend</label></div>
+    </div>
+
+    <!-- Variant D: separate fieldsets with single checkboxes sharing name="ack" (baseline from 32014aa) -->
+    <fieldset>
+      <legend>I prefer morning interviews.</legend>
+      <div class="opt"><input type="checkbox" id="fs-am" name="ack" value="Yes"><label for="fs-am">Yes</label></div>
+    </fieldset>
+    <fieldset>
+      <legend>I prefer remote interviews.</legend>
+      <div class="opt"><input type="checkbox" id="fs-rem" name="ack" value="Yes"><label for="fs-rem">Yes</label></div>
+    </fieldset>
+
+    <!-- Variant E: two separate ARIA radiogroups (each independent, no native radio name collision) -->
+    <div role="radiogroup" aria-labelledby="rg-visa-lbl">
+      <div id="rg-visa-lbl" class="question-title">Will you require sponsorship?</div>
+      <div role="radio" id="rg-visa-yes" aria-checked="false" tabindex="0">Yes</div>
+      <div role="radio" id="rg-visa-no" aria-checked="false" tabindex="0">No</div>
+    </div>
+
+    <div role="radiogroup" aria-labelledby="rg-auth-lbl">
+      <div id="rg-auth-lbl" class="question-title">Are you authorized to work in the US?</div>
+      <div role="radio" id="rg-auth-yes" aria-checked="false" tabindex="0">Yes</div>
+      <div role="radio" id="rg-auth-no" aria-checked="false" tabindex="0">No</div>
+    </div>
+
+    <!-- Variant F: two native radio groups sharing name="radio_q" inside separate div[role="radiogroup"]?
+         Avoid invalid HTML inside one form; put native same-name radios in separate <form> elements below. -->
+    <button type="submit">Submit application</button>
+  </form>
+
+  <!-- Variant G: two separate <form> elements with native radios sharing name="response" (valid HTML) -->
+  <form id="sub-form-1" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <fieldset>
+      <legend>Can you start in May 2027?</legend>
+      <div class="opt"><input type="radio" id="f1-yes" name="response" value="Yes"><label for="f1-yes">Yes</label></div>
+      <div class="opt"><input type="radio" id="f1-no" name="response" value="No"><label for="f1-no">No</label></div>
+    </fieldset>
+  </form>
+
+  <form id="sub-form-2" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <fieldset>
+      <legend>Are you currently enrolled in university?</legend>
+      <div class="opt"><input type="radio" id="f2-yes" name="response" value="Yes"><label for="f2-yes">Yes</label></div>
+      <div class="opt"><input type="radio" id="f2-no" name="response" value="No"><label for="f2-no">No</label></div>
+    </fieldset>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+    for (const rg of document.querySelectorAll('[role="radiogroup"]')) {
+      const radios = [...rg.querySelectorAll('[role="radio"]')];
+      for (const r of radios) {
+        r.addEventListener('click', () => {
+          radios.forEach((x) => x.setAttribute('aria-checked', String(x === r)));
+        });
+      }
+    }
+  </script>
+</body>
+</html>

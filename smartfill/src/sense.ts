@@ -138,9 +138,28 @@ function findCheckboxGroup(el: Element): { container: Element; members: Element[
   const rootNode = el.getRootNode() as Document | ShadowRoot;
   if (el instanceof HTMLInputElement && el.type === 'checkbox' && el.name && 'querySelectorAll' in rootNode) {
     const groupScope: Node = el.form ?? rootNode;
+    const qBoundary = (x: Element) => x.closest('fieldset, [role="group"], .q, .field, [data-question], [data-part]');
+    const splitByHeading = (a: Element, b: Element, scope: Node): boolean => {
+      const up = (x: Element) => {
+        const r: Element[] = [];
+        for (let c: Element | null = x; c && c !== scope; c = c.parentElement) r.push(c);
+        return r;
+      };
+      const ca = up(a);
+      const cb = up(b);
+      let i = ca.length - 1;
+      let j = cb.length - 1;
+      while (i >= 0 && j >= 0 && ca[i] === cb[j]) { i--; j--; }
+      const HEAD = 'h1, h2, h3, h4, h5, h6, legend, [class*="question-title"]';
+      return Boolean(ca[i]?.querySelector(HEAD) || cb[j]?.querySelector(HEAD));
+    };
     const sameName = [...rootNode.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)].filter(
       // Boxes of two questions can share a name ("Yes" under each of two statements, Ashby): each question keeps its own.
-      (c) => ((c as HTMLInputElement).form ?? rootNode) === groupScope && c.closest('fieldset') === el.closest('fieldset') && isCheckedBox(c)
+      (c) =>
+        ((c as HTMLInputElement).form ?? rootNode) === groupScope &&
+        qBoundary(c) === qBoundary(el) &&
+        !splitByHeading(c, el, groupScope) &&
+        isCheckedBox(c)
     );
     if (sameName.length >= 2) {
       const container =
