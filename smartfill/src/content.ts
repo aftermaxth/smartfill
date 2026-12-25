@@ -173,12 +173,19 @@ import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './type
           sigs.every((s, i) => s === req.expectSignatures![i]);
         if (!same) return { outcomes: [], snapshot: { ...sensed.snapshot, pageId }, stale: true };
       }
-      // If the page re-rendered since the scan, look fields up again by signature.
-      let liveBySig: Map<string, SenseResult['fields'][number]> | null = null;
+      // If the page re-rendered since the scan, re-sense each detached field; fall back to unique (kind, humanLabel) when IDs regenerated.
+      const humanOf = (label: string) => label.split(' | ')[0]!.trim().toLowerCase();
       const liveTarget = (f: SenseResult['fields'][number]) => {
         if (f.el.isConnected && f.anchor.isConnected) return f;
-        liveBySig ??= new Map(sensePage().fields.map((x) => [x.ir.signature, x]));
-        return liveBySig.get(f.ir.signature) ?? f;
+        const fresh = sensePage().fields;
+        const exact = fresh.filter((x) => x.ir.signature === f.ir.signature);
+        if (exact.length === 1) return exact[0]!;
+        const want = humanOf(f.ir.label);
+        if (want) {
+          const same = fresh.filter((x) => x.ir.kind === f.ir.kind && humanOf(x.ir.label) === want);
+          if (same.length === 1) return same[0]!;
+        }
+        return f;
       };
       const planMap = new Map(req.items.map((i) => [i.fieldId, i]));
       /** The element each field was written through (a re-rendered field has a new one). */
@@ -238,6 +245,18 @@ import type { ApplyRequest, FillOutcome, ResumeFile, ScanSnapshot } from './type
         }
 
         const target = liveTarget(f);
+        if (!target.el.isConnected) {
+          outcomes.push({
+            id: f.ir.id,
+            label: f.ir.label,
+            kind: f.ir.kind,
+            value: '',
+            status: 'failed',
+            source: item.source,
+            reason: 'Field disappeared before filling',
+          });
+          continue;
+        }
         wroteTo.set(f.ir.id, target.el);
         target.phoneCountryName = item.country;
         const res = await applyDriver(target, item.value, item.type);

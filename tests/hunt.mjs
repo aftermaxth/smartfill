@@ -231,6 +231,40 @@ const CHECKS = [
     },
   },
   {
+    id: '6',
+    title: 'Form that redraws and re-keys DOM on every input/change',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-redraw-form.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [{ match: 'authorized to work', value: 'Yes' }],
+        profile: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '201-555-0142', country: 'United States' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 6, null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('input[name="workAuth"]:checked')?.value === 'Yes', null, { timeout: 10000 });
+      await page.waitForTimeout(300);
+      const got = await page.evaluate(() => ({
+        firstName: document.querySelector('input[name="firstName"]')?.value || '',
+        lastName: document.querySelector('input[name="lastName"]')?.value || '',
+        email: document.querySelector('input[name="email"]')?.value || '',
+        phone: document.querySelector('input[name="phone"]')?.value || '',
+        country: document.querySelector('select[name="country"]')?.value || '',
+        workAuth: document.querySelector('input[name="workAuth"]:checked')?.value || '',
+      }));
+      assert.deepEqual(got, {
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        email: 'ada@example.com',
+        phone: '201-555-0142',
+        country: 'US',
+        workAuth: 'Yes',
+      });
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {

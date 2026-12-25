@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Redrawing Form (Re-keyed on Every Answer)</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; }
+    .field { margin: 14px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="email"], input[type="tel"], select {
+      box-sizing: border-box;
+      width: 300px;
+      padding: 6px 8px;
+      border: 1px solid #888;
+      border-radius: 4px;
+      font: inherit;
+    }
+    .radio-row label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; margin-right: 16px; }
+  </style>
+</head>
+<body>
+  <h1>Application Form (Redraws on Every Input)</h1>
+  <div id="app"></div>
+
+  <script>
+    // Simulates a React/Workday form that re-keys and replaces the entire form DOM on every input/change event.
+    window.__renderCount = 0;
+    const state = {
+      firstName: '',
+      lastName: '',
+      email: '',
+      phone: '',
+      country: '',
+      workAuth: '',
+    };
+    window.__formState = state;
+
+    const app = document.getElementById('app');
+
+    // React 18+-style root event delegation: detached nodes do NOT bubble to #app.
+    app.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement && ['firstName', 'lastName', 'email', 'phone'].includes(t.name)) {
+        state[t.name] = t.value;
+        render();
+      }
+    });
+    app.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t instanceof HTMLSelectElement && t.name === 'country') {
+        state.country = t.value;
+        render();
+      } else if (t instanceof HTMLInputElement && t.type === 'radio' && t.name === 'workAuth') {
+        state.workAuth = t.value;
+        render();
+      }
+    });
+
+    function render() {
+      window.__renderCount++;
+      const gen = window.__renderCount;
+      const form = document.createElement('form');
+      form.id = `form-gen-${gen}`;
+      form.dataset.gen = String(gen);
+      form.onsubmit = () => false;
+
+      const addText = (key, labelText, type = 'text', autocomplete = '', regenId = false) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'field';
+        const id = regenId ? `${key}-${gen}` : key;
+        const lbl = document.createElement('label');
+        lbl.htmlFor = id;
+        lbl.textContent = labelText;
+        const inp = document.createElement('input');
+        inp.id = id;
+        inp.name = key;
+        inp.type = type;
+        if (autocomplete) inp.autocomplete = autocomplete;
+        inp.value = state[key];
+        wrap.append(lbl, inp);
+        form.append(wrap);
+      };
+
+      addText('firstName', 'First name', 'text', 'given-name', false);
+      addText('lastName', 'Last name', 'text', 'family-name', false);
+      addText('email', 'Email', 'email', 'email', false);
+      addText('phone', 'Phone', 'tel', 'tel', true);
+
+      // Select that redraws on change (re-keyed id)
+      {
+        const wrap = document.createElement('div');
+        wrap.className = 'field';
+        const id = `country-${gen}`;
+        const lbl = document.createElement('label');
+        lbl.htmlFor = id;
+        lbl.textContent = 'Country';
+        const sel = document.createElement('select');
+        sel.id = id;
+        sel.name = 'country';
+        for (const [v, t] of [['', 'Select...'], ['US', 'United States'], ['CA', 'Canada'], ['GB', 'United Kingdom']]) {
+          const opt = document.createElement('option');
+          opt.value = v;
+          opt.textContent = t;
+          if (state.country === v) opt.selected = true;
+          sel.append(opt);
+        }
+        wrap.append(lbl, sel);
+        form.append(wrap);
+      }
+
+      // Radio group that redraws on change
+      {
+        const fs = document.createElement('fieldset');
+        fs.className = 'field radio-row';
+        const lg = document.createElement('legend');
+        lg.textContent = 'Are you authorized to work in the United States?';
+        fs.append(lg);
+        for (const val of ['Yes', 'No']) {
+          const lbl = document.createElement('label');
+          const r = document.createElement('input');
+          r.type = 'radio';
+          r.name = 'workAuth';
+          r.value = val;
+          r.checked = state.workAuth === val;
+          lbl.append(r, document.createTextNode(val));
+          fs.append(lbl);
+        }
+        form.append(fs);
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'submit';
+      btn.textContent = 'Submit application';
+      form.append(btn);
+
+      // Unmount previous tree completely and mount fresh DOM elements.
+      app.replaceChildren(form);
+    }
+
+    render();
+  </script>
+</body>
+</html>
