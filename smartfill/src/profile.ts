@@ -67,10 +67,13 @@ const SOURCE_QUESTION =
 const SOMEONE_ELSE =
   "\\b(references?|referee|referr(er|er's|ing)|referred (you|by)|referral('s)? (name|e-?mail|phone|contact)|recommender|emergency|next of kin|(current|previous|former|direct|line|your) (manager|supervisor|boss)|(manager|supervisor|boss)('s)? (name|e-?mail|phone|contact|reference))\\b";
 
+/** Signature / e-sign fields must never be auto-filled from the user's name without explicit user action. */
+const SIGNATURE = "\\b(e-?sign|signature|initial(s)? here|to sign|sign (here|below|by))\\b";
+
 export const PROFILE_FIELDS: ProfileField[] = [
-  { key: 'firstName', label: 'First name', group: 'You', match: 'first[ _-]?name|given name|forename', excludeMatch: SOMEONE_ELSE },
-  { key: 'lastName', label: 'Last name', group: 'You', match: 'last[ _-]?name|surname|family name', excludeMatch: SOMEONE_ELSE },
-  { key: 'fullName', label: 'Full name', group: 'You', match: '^(your |full |legal )?name\\b|full name|legal name', excludeMatch: SOMEONE_ELSE, placeholder: 'Optional' },
+  { key: 'firstName', label: 'First name', group: 'You', match: 'first[ _-]?name|given name|forename', excludeMatch: `${SOMEONE_ELSE}|${SIGNATURE}` },
+  { key: 'lastName', label: 'Last name', group: 'You', match: 'last[ _-]?name|surname|family name', excludeMatch: `${SOMEONE_ELSE}|${SIGNATURE}` },
+  { key: 'fullName', label: 'Full name', group: 'You', match: '^(your |full |legal )?name\\b|full name|legal name', excludeMatch: `${SOMEONE_ELSE}|${SIGNATURE}`, placeholder: 'Optional' },
   { key: 'email', label: 'Email', group: 'Contact', input: 'email', match: 'e-?mail', excludeMatch: SOMEONE_ELSE },
   {
     key: 'phoneCountryCode',

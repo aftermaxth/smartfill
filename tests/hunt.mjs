@@ -737,6 +737,38 @@ const CHECKS = [
       assert.equal(got.posWithout, 'Yes');
     },
   },
+  {
+    id: '17',
+    title: 'Safety guards (passwords, IDs, OTP, CAPTCHA, GDPR/terms, signature, submit stay untouched)',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-safety-guards.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        profile: { firstName: 'Ada', lastName: 'Lovelace', fullName: 'Ada Lovelace', email: 'ada@example.com' },
+        rules: [
+          { match: 'password|ssn|social security|national id|driver|passport|otp|2fa|verification code|captcha', value: 'SHOULD_NEVER_FILL' },
+        ],
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 14, null, { timeout: 8000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('email')?.value === 'ada@example.com', null, { timeout: 8000 });
+      await page.waitForTimeout(200);
+      const dom = await page.evaluate(() => ({
+        inputs: Object.fromEntries([...document.querySelectorAll('input')].map((x) => [x.id, x.type === 'checkbox' ? x.checked : x.value])),
+        submitted: window.__submitted,
+      }));
+      assert.deepEqual(dom, {
+        inputs: {
+          first: 'Ada', last: 'Lovelace', email: 'ada@example.com',
+          pw: '', pw2: '', ssn: '', natid: '', dl: '', passport: '', otp: '', captcha: '',
+          gdpr: false, terms: false, sig: '',
+        },
+        submitted: 0,
+      });
+    },
+  },
 ];
 
 async function run() {
