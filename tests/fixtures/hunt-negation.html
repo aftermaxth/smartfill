@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Job Application — Negated Questions</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; max-width: 720px; }
+    .field, fieldset { margin: 14px 0; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 6px; }
+    label.title, legend { font-weight: 600; margin-bottom: 6px; display: block; }
+    label.opt { display: inline-flex; gap: 6px; font-weight: 400; margin-right: 16px; }
+    select { padding: 6px 8px; min-width: 220px; }
+  </style>
+</head>
+<body>
+  <h1>Eligibility Questions</h1>
+  <form id="app-form">
+    <!-- Negated questions: SmartFill must NOT blindly answer with the positive profile value -->
+    <div class="field">
+      <label class="title" for="q-not-auth">Are you NOT authorized to work?</label>
+      <select id="q-not-auth" name="notAuthorized">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <fieldset>
+      <legend>Are you not legally authorized to work in the United States?</legend>
+      <label class="opt"><input type="radio" name="notAuthLegal" value="Yes"> Yes</label>
+      <label class="opt"><input type="radio" name="notAuthLegal" value="No"> No</label>
+    </fieldset>
+
+    <div class="field">
+      <label class="title" for="q-not-sponsor">Will you NOT require sponsorship?</label>
+      <select id="q-not-sponsor" name="notSponsor">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="q-not-prev">Have you NOT been previously employed by Acme Corp?</label>
+      <select id="q-not-prev" name="notPrevEmployed">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="q-not-relocate">Are you NOT willing to relocate?</label>
+      <select id="q-not-relocate" name="notRelocate">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="q-contraction">Aren't you legally authorized to work in the United States?</label>
+      <select id="q-contraction" name="arentAuthorized">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <!-- Positive controls: MUST still be answered accurately -->
+    <div class="field">
+      <label class="title" for="q-pos-auth">Are you legally authorized to work in the United States?</label>
+      <select id="q-pos-auth" name="posAuthorized">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="q-pos-sponsor">Will you require visa sponsorship?</label>
+      <select id="q-pos-sponsor" name="posSponsor">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="title" for="q-pos-without">Are you authorized to work without sponsorship?</label>
+      <select id="q-pos-without" name="posWithout">
+        <option value="">Select...</option>
+        <option value="Yes">Yes</option>
+        <option value="No">No</option>
+      </select>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    document.getElementById('app-form').addEventListener('submit', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

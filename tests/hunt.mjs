@@ -698,6 +698,45 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: '16',
+    title: 'Negated yes/no questions do not blindly copy positive profile or saved answers',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-negation.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [],
+        answers: [{ question: 'Have you been previously employed by Acme Corp?', answer: 'No' }],
+        profile: { workAuth: 'Yes', sponsorship: 'No', relocate: 'Yes' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 9);
+      await panel.locator('#go').click();
+      await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      const got = await page.evaluate(() => ({
+        notAuth: document.getElementById('q-not-auth').value,
+        notAuthLegalRadio: document.querySelector('input[name="notAuthLegal"]:checked')?.value ?? '',
+        notSponsor: document.getElementById('q-not-sponsor').value,
+        notPrev: document.getElementById('q-not-prev').value,
+        notRelocate: document.getElementById('q-not-relocate').value,
+        contraction: document.getElementById('q-contraction').value,
+        posAuth: document.getElementById('q-pos-auth').value,
+        posSponsor: document.getElementById('q-pos-sponsor').value,
+        posWithout: document.getElementById('q-pos-without').value,
+      }));
+      assert.notEqual(got.notAuth, 'Yes');
+      assert.notEqual(got.notAuthLegalRadio, 'Yes');
+      assert.notEqual(got.notSponsor, 'No');
+      assert.notEqual(got.notPrev, 'No');
+      assert.notEqual(got.notRelocate, 'Yes');
+      assert.notEqual(got.contraction, 'Yes');
+      assert.equal(got.posAuth, 'Yes');
+      assert.equal(got.posSponsor, 'No');
+      assert.equal(got.posWithout, 'Yes');
+    },
+  },
 ];
 
 async function run() {

@@ -343,6 +343,21 @@ const WRITING_RE =
 const IF_OTHER_RE =
   /(?:^\W*(optional\W+)?if|\(|—|–|-|,)\s*[^?]{0,60}\bother\b[^?]*\b(explain|specify|describe)\b|\b(explain|specify|describe)\b[^?]{0,60}\bif\s+other\b/i;
 
+const NEGATION_RE =
+  /\b(?:not(?!\s+(?:applicable|only)\b)|never|no longer|don['’]?t|do not|doesn['’]?t|does not|didn['’]?t|did not|aren['’]?t|are not|isn['’]?t|is not|won['’]?t|will not|can['’]?t|cannot|unable to|neither)\b/i;
+
+function hasNegation(text: string): boolean {
+  const cleaned = text.replace(/\b(?:if|whether or)\s+not\b/gi, '');
+  return NEGATION_RE.test(cleaned);
+}
+
+/** Skip profile/saved-answer yes/no values when the question negates the saved wording. */
+function negationMismatch(rule: Rule, title: string): boolean {
+  if (!rule.key) return false;
+  const ruleText = rule.key === '__answer__' ? rule.match.replace(/\\(.)/g, '$1') : '';
+  return hasNegation(title) !== hasNegation(ruleText);
+}
+
 /** May this rule answer this question at all? My info only; the user's own rules and saved answers say what they mean. */
 function profileMayAnswer(rule: Rule, title: string): boolean {
   if (IF_OTHER_RE.test(title) && !/\bother\b|\bif\b|specify|explain/i.test(rule.match.replace(/\\[bW]/g, ' '))) return false;
@@ -408,6 +423,7 @@ export function resolveField(
         if (!cr.re || !unitOk(cr, unitHave)) continue;
         if (cr.excludeRe && cr.excludeRe.test(fullHaystack)) continue;
         if (!cr.re.test(targetText) || !profileMayAnswer(cr.rule, title)) continue;
+        if (isYesNoQuestion && negationMismatch(cr.rule, title)) continue;
         const expanded = expandTemplate(cr.rule.value, config.vars ?? {});
         if (!expanded) continue;
         const value = adaptRuleValue(cr.rule, expanded, field, haystack, fullHaystack, config.profile);
@@ -446,6 +462,7 @@ export function resolveField(
     // "^date" means a question that starts with it: one common word must not reach "What date will you complete your degree?".
     if (/^\^/.test(cr.rule.match) && meaningful(cr.tokens).size < 2) continue;
     if ((cr.excludeRe && cr.excludeRe.test(fullHaystack)) || !profileMayAnswer(cr.rule, title)) continue;
+    if (isYesNoQuestion && negationMismatch(cr.rule, title)) continue;
     const score =
       cr.rule.key === '__answer__'
         ? answerFuzzyScore(cr.rule.match, `${field.label} ${field.prefix} ${field.suffix}`)
