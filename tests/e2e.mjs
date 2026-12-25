@@ -435,6 +435,23 @@ async function run() {
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('select')].map((x) => x.value)), ['September', '2025', 'May', '2029'], 'the dates of the education, not of the job');
     pass('Test 3b: School looked up late, and education dates titled around their lists');
 
+    // === TEST 3c: one box per question, a list left open by an earlier try, and a notice in another frame ===
+    await page.goto(`${originA}/one-box.html`, { waitUntil: 'domcontentloaded' });
+    await page.bringToFront();
+    await setPanelConfig({ vars: {}, rules: [{ match: 'location', value: 'Hoboken, New Jersey, United States' }] });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => /What internship program/.test(document.querySelector('#fields')?.textContent || ''));
+    const said = await panel.locator('#fields').textContent();
+    for (const q of ['What internship program are you applying for? (Fall 2027)', 'I certify that my answers are true. (Yes)', 'I have read the handbook. (Yes)']) assert.ok(said.includes(q), `missing "${q}" in ${said}`);
+    await panel.locator('#go').click();
+    await page.waitForFunction(() => document.querySelector('#town').dataset.picked, null, { timeout: 8000 });
+    assert.equal(await page.locator('#town').inputValue(), 'Hoboken, New Jersey, United States');
+    assert.equal(await page.locator('input[type=checkbox]:checked').count(), 0, 'nothing is ticked without an answer');
+    await page.goto(`${originA}/frame-notice.html`, { waitUntil: 'load' });
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 4, null, { timeout: 5000 });
+    pass('Test 3c: One box per question, a list left open, and a notice in another frame');
+
     // === TEST 4: Gemini Interactions API + General Input List + Protected-Field Zero-Leak Boundary ===
     await page.setContent(`
       <form>

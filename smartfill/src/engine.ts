@@ -89,7 +89,8 @@ function buildScanResult(
   tabId: number,
   valid: (ScanSnapshot & { frameId: number })[]
 ): TabScanResult {
-  const modalFrame = valid.find((f) => f.hasModal);
+  // A dialog with nothing to fill in (a notice, or one in an invisible helper frame) does not hide a form in another frame.
+  const modalFrame = valid.find((f) => f.hasModal && (f.fields.length > 0 || !valid.some((o) => o !== f && o.fields.length >= 3)));
   const scoped = modalFrame ? [modalFrame] : valid;
   const fields: FieldIR[] = scoped.flatMap((snap) =>
     snap.fields.map((f) => ({ ...f, frameId: snap.frameId, id: `${snap.frameId}:${f.id}` }))

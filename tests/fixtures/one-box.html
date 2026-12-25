@@ -1,0 +1,36 @@
+<!doctype html>
+<title>One box per question</title>
+<style>.menu{position:absolute;background:#fff;border:1px solid}</style>
+<form onsubmit="return false">
+  <div class="ashby-application-form-field-entry">
+    <label class="_heading_1 _required_1 ashby-application-form-question-title" for="town">Location</label>
+    <div><input id="town" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="true" placeholder="Start typing..."></div>
+  </div>
+  <div><p class="title">Do you need sponsorship?</p><div><button type="button" class="_option_9">Yes</button><button type="button" class="_option_9">No</button></div></div>
+  <fieldset class="group"><label class="_required_1 ashby-application-form-question-title" for="q1">What internship program are you applying for?</label>
+    <div><span><input type="checkbox" id="b1" name="Fall 2027"></span><label for="b1">Fall 2027</label></div></fieldset>
+  <fieldset class="group"><label class="_required_1 ashby-application-form-question-title" for="q2">I certify that my answers are true.</label>
+    <div><span><input type="checkbox" id="b2" name="Yes"></span><label for="b2">Yes</label></div></fieldset>
+  <fieldset class="group"><label class="_required_1 ashby-application-form-question-title" for="q3">I have read the handbook.</label>
+    <div><span><input type="checkbox" id="b3" name="Yes"></span><label for="b3">Yes</label></div></fieldset>
+</form>
+<script>
+  // Left open by an earlier search that found nothing; the next one is answered a moment later.
+  const box = document.querySelector('#town');
+  let timer;
+  box.addEventListener('input', () => {
+    clearTimeout(timer);
+    document.querySelector('.menu')?.remove();
+    if (!box.value) return;
+    timer = setTimeout(() => {
+      const m = Object.assign(document.createElement('div'), { className: 'menu' });
+      for (const t of ['Hoboken, New Jersey, United States']) {
+        const o = Object.assign(document.createElement('div'), { textContent: t });
+        o.setAttribute('role', 'option');
+        o.onclick = () => { box.value = t; box.dataset.picked = t; m.remove(); box.setAttribute('aria-expanded', 'false'); };
+        m.append(o);
+      }
+      document.body.append(m);
+    }, 250);
+  });
+</script>

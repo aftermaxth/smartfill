@@ -330,15 +330,18 @@ function floats(el: Element): boolean {
 async function writeComboOne(f: SensedField, val: string): Promise<string | void> {
   const isOpen = [f.el, f.el.querySelector('input')].some((x) => x?.getAttribute('aria-expanded') === 'true');
   const box = f.el.closest('.select__container, .ef-combo, [class*="combobox"]') ?? f.anchor;
-  shownBefore = isOpen
-    ? null
-    : // A menu left open is still this dropdown's: only other questions' buttons and labels are ruled out.
-      // So is any text that only has "option" in its class ("autofill-options" in a page header), unless it floats like a menu.
-      new Set(
-        queryAllDeep('[class*="option"], button[data-option], [aria-pressed]').filter(
-          (o) => isBoxVisible(o) && !box.contains(o) && !o.closest('[role="listbox"], [role="menu"]') && (o.matches('button, label, [aria-pressed]') || !floats(o))
-        )
-      );
+  // Other questions' buttons and labels are never this dropdown's choices, nor is text that only has "option" in its class
+  // ("autofill-options" in a page header), unless it floats like a menu. Left open by an earlier try, its own list is showing
+  // already: then whatever floats may be it, and only what is part of the page is ruled out.
+  shownBefore = new Set(
+    queryAllDeep('[class*="option"], button[data-option], [aria-pressed]').filter(
+      (o) =>
+        isBoxVisible(o) &&
+        !box.contains(o) &&
+        !o.closest('[role="listbox"], [role="menu"]') &&
+        ((!isOpen && o.matches('button, label, [aria-pressed]')) || !floats(o))
+    )
+  );
   try {
     return await pickInCombo(f, val);
   } finally {

@@ -139,7 +139,8 @@ function findCheckboxGroup(el: Element): { container: Element; members: Element[
   if (el instanceof HTMLInputElement && el.type === 'checkbox' && el.name && 'querySelectorAll' in rootNode) {
     const groupScope: Node = el.form ?? rootNode;
     const sameName = [...rootNode.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(el.name)}"]`)].filter(
-      (c) => ((c as HTMLInputElement).form ?? rootNode) === groupScope && isCheckedBox(c)
+      // Boxes of two questions can share a name ("Yes" under each of two statements, Ashby): each question keeps its own.
+      (c) => ((c as HTMLInputElement).form ?? rootNode) === groupScope && c.closest('fieldset') === el.closest('fieldset') && isCheckedBox(c)
     );
     if (sameName.length >= 2) {
       const container =
@@ -258,6 +259,12 @@ function titleAbove(ownEls: Element[]): string {
     if (title) return norm(title.textContent);
   }
   return '';
+}
+
+/** Ashby marks a required question only by a class of its title. */
+function markedRequired(el: Element): boolean {
+  const box = el.closest('.ashby-application-form-field-entry, fieldset');
+  return Boolean(box?.querySelector('.ashby-application-form-question-title[class*="_required_"]'));
 }
 
 /** The nearest heading before a field, for a question that only says "Select one" under it. */
@@ -1306,6 +1313,13 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     let human = parts.human;
     const datePart = human.length ? '' : datePartTitle(el);
     if (datePart) human = [datePart];
+    // A question with one box to tick says it in its title; the box itself may only say "Yes" or "Fall 2027".
+    const oneBox = kind === 'choice' && !isGroup && (el as HTMLInputElement).type === 'checkbox' ? el.closest('fieldset') : null;
+    if (oneBox && countControls(oneBox, QUESTION_CONTROL_SEL) === 1) {
+      const title = titleAbove([el]);
+      const says = optionLabel(el);
+      if (title && says && title !== says) human = [`${title} (${says})`];
+    }
     // "X = [box] ohm" already says what goes in the box: the words beside it win over a heading above.
     if (human.every((x) => HINT_ONLY_RE.test(x)) && (human.length || isGroup || !prefix)) {
       const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [el]);
@@ -1336,6 +1350,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       (el as HTMLInputElement).required ||
       el.getAttribute('aria-required') === 'true' ||
       anchor.getAttribute('aria-required') === 'true' ||
+      markedRequired(el) ||
       Boolean(groupEls?.some((g) => (g as HTMLInputElement).required || g.getAttribute('aria-required') === 'true'));
 
     const cappedOptions = options && options.length > MAX_OPTIONS ? options.slice(0, MAX_OPTIONS) : options;
