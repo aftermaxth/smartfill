@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Application Step - Workday-style Controls</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .wd-field { margin: 16px 0; display: flex; flex-direction: column; gap: 6px; max-width: 440px; }
+    label, .wd-title { font-weight: 600; }
+    input { padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+    .pill-group { display: flex; gap: 8px; }
+    .pill { padding: 6px 16px; border: 1px solid #6b7280; border-radius: 999px; cursor: pointer; background: #fff; user-select: none; }
+    .pill[aria-pressed="true"] { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    .date-seg { display: flex; gap: 6px; align-items: center; }
+    .seg-box { width: 54px; text-align: center; }
+    .seg-box.yr { width: 72px; }
+    .source-wrap { position: relative; }
+    .source-trigger { width: 100%; text-align: left; padding: 6px 10px; border: 1px solid #9ca3af; border-radius: 4px; background: #fff; cursor: pointer; font: inherit; }
+    .source-menu { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #6b7280; z-index: 20; }
+    .source-opt { padding: 6px 10px; cursor: pointer; display: flex; justify-content: space-between; }
+    .source-opt:hover { background: #eff6ff; }
+  </style>
+</head>
+<body>
+  <h1>My Information</h1>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- 1. data-automation-id fields (Workday style) -->
+    <div class="wd-field">
+      <label for="wd-first">Given Name</label>
+      <input id="wd-first" type="text" data-automation-id="legalNameSection_firstName">
+    </div>
+    <div class="wd-field">
+      <label for="wd-last">Family Name</label>
+      <input id="wd-last" type="text" data-automation-id="legalNameSection_lastName">
+    </div>
+    <div class="wd-field">
+      <label for="wd-email">Email</label>
+      <input id="wd-email" type="email" data-automation-id="email">
+    </div>
+
+    <!-- 2a. Custom pill/div toggle Yes/No (role="button" aria-pressed, NOT <button type="button">) -->
+    <div class="wd-field" data-automation-id="formField-sponsorship">
+      <div class="wd-title">Will you require sponsorship for employment visa status?</div>
+      <div class="pill-group" id="wd-spon">
+        <div role="button" tabindex="0" class="pill" aria-pressed="false">Yes</div>
+        <div role="button" tabindex="0" class="pill" aria-pressed="false">No</div>
+      </div>
+    </div>
+
+    <!-- 2b. Native button Yes/No toggle control (aria-pressed on <button type="button">) -->
+    <div class="wd-field" data-automation-id="formField-workAuth">
+      <div class="wd-title">Are you authorized to work in the United States?</div>
+      <div class="pill-group" id="wd-auth">
+        <button type="button" class="pill" aria-pressed="false">Yes</button>
+        <button type="button" class="pill" aria-pressed="false">No</button>
+      </div>
+    </div>
+
+    <!-- 3. Segmented role="spinbutton" date (MM / DD / YYYY) -->
+    <div class="wd-field" data-automation-id="formField-startDate">
+      <div class="wd-title">Available start date</div>
+      <div class="date-seg" role="group" aria-label="Available start date">
+        <input id="wd-mm" class="seg-box" type="text" role="spinbutton" aria-label="Month" aria-valuemin="1" aria-valuemax="12" aria-valuenow="0" placeholder="MM" data-automation-id="dateSectionMonth-input">
+        <span>/</span>
+        <input id="wd-dd" class="seg-box" type="text" role="spinbutton" aria-label="Day" aria-valuemin="1" aria-valuemax="31" aria-valuenow="0" placeholder="DD" data-automation-id="dateSectionDay-input">
+        <span>/</span>
+        <input id="wd-yyyy" class="seg-box yr" type="text" role="spinbutton" aria-label="Year" aria-valuemin="2020" aria-valuemax="2040" aria-valuenow="0" placeholder="YYYY" data-automation-id="dateSectionYear-input">
+      </div>
+    </div>
+
+    <!-- 4. Two-level nested "How did you hear about us?" picker -->
+    <div class="wd-field" data-automation-id="formField-source">
+      <div class="wd-title" id="wd-source-lbl">How did you hear about us?</div>
+      <div class="source-wrap">
+        <button type="button" id="wd-source-btn" class="source-trigger" role="combobox" aria-labelledby="wd-source-lbl" aria-haspopup="listbox" aria-expanded="false" aria-controls="wd-source-menu">
+          Select One
+        </button>
+        <div id="wd-source-menu" class="source-menu" role="listbox" hidden></div>
+      </div>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+
+    // Pill toggles
+    for (const grp of document.querySelectorAll('.pill-group')) {
+      const pills = [...grp.querySelectorAll('.pill')];
+      for (const p of pills) {
+        p.addEventListener('click', () => {
+          pills.forEach((x) => x.setAttribute('aria-pressed', String(x === p)));
+          grp.dataset.selected = p.textContent.trim();
+        });
+      }
+    }
+
+    // Spinbutton sync
+    for (const sp of document.querySelectorAll('[role="spinbutton"]')) {
+      sp.addEventListener('input', () => {
+        const n = parseInt(sp.value, 10);
+        if (Number.isFinite(n)) sp.setAttribute('aria-valuenow', String(n));
+      });
+    }
+
+    // Two-level nested source picker
+    const TREE = {
+      'Job Board': ['LinkedIn', 'Indeed', 'Glassdoor'],
+      'University': ['Career Fair', 'Handshake', 'Professor'],
+      'Referral': ['Current Employee', 'Alumni'],
+    };
+    const srcBtn = document.getElementById('wd-source-btn');
+    const srcMenu = document.getElementById('wd-source-menu');
+
+    function renderLevel1() {
+      srcMenu.innerHTML = '';
+      for (const cat of Object.keys(TREE)) {
+        const o = document.createElement('div');
+        o.className = 'source-opt';
+        o.setAttribute('role', 'option');
+        o.dataset.level = '1';
+        o.innerHTML = `<span>${cat}</span><span>&#9656;</span>`;
+        o.addEventListener('click', () => renderLevel2(cat));
+        srcMenu.appendChild(o);
+      }
+    }
+
+    function renderLevel2(cat) {
+      srcMenu.innerHTML = '';
+      const back = document.createElement('div');
+      back.className = 'source-opt';
+      back.textContent = '← Back';
+      back.addEventListener('click', renderLevel1);
+      srcMenu.appendChild(back);
+      for (const item of TREE[cat]) {
+        const o = document.createElement('div');
+        o.className = 'source-opt';
+        o.setAttribute('role', 'option');
+        o.dataset.level = '2';
+        o.textContent = item;
+        o.addEventListener('click', () => {
+          srcBtn.textContent = item;
+          srcBtn.dataset.selected = item;
+          srcBtn.setAttribute('aria-expanded', 'false');
+          srcMenu.hidden = true;
+        });
+        srcMenu.appendChild(o);
+      }
+    }
+
+    srcBtn.addEventListener('click', () => {
+      if (srcMenu.hidden) {
+        renderLevel1();
+        srcMenu.hidden = false;
+        srcBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        srcMenu.hidden = true;
+        srcBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    srcBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && srcMenu.hidden) {
+        renderLevel1();
+        srcMenu.hidden = false;
+        srcBtn.setAttribute('aria-expanded', 'true');
+      }
+      if (e.key === 'Escape') {
+        srcMenu.hidden = true;
+        srcBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  </script>
+</body>
+</html>

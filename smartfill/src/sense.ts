@@ -1185,6 +1185,7 @@ function isTypedBox(el: Element): boolean {
 
 export const COOKIE_RE = /cookie|gdpr|onetrust|consent-?(banner|manager)|\bcc-(window|banner)\b/i;
 const CHAT_RE = /\b(live[- ]?chat|chat with (us|recruiting|support)|intercom|drift|zendesk|messenger|support[- ]widget|help[- ]desk)\b/i;
+const OWN_NAME_RE = /^(your |applicant(['’]s)? |candidate(['’]s)? )?(full |legal |preferred |official )+name\b/i;
 const SIGNIN_RE = /\b(sign[- ]?in|log[- ]?in|create (an )?account|verify your (email|account))\b/i;
 
 /**
@@ -1576,7 +1577,10 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
     list.map((f) => `${f.ir.kind}:${(f.ir.label.split(' | ')[0] ?? '').trim().toLowerCase()}`).join('|');
   for (const children of byParent.values()) {
     const groups = new Map<string, SensedField[][]>();
-    for (const list of children.values()) {
+    for (const [block, list] of children) {
+      // The applicant's name asked twice ("Contact", then "Your legal name") is not another entry.
+      const head = norm(block.querySelector('h1,h2,h3,h4,h5,h6,legend,[role="heading"]')?.textContent);
+      if (OWN_NAME_RE.test(head) && list.every((f) => /^(legal |preferred )?(first|middle|last|full|given|family) name\W*$/i.test(norm(f.ir.label.split(' | ')[0])))) continue;
       if (list.length < 2 || list.some((f) => assigned.has(f))) continue;
       const k = keyOf(list);
       let g = groups.get(k);

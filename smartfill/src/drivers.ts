@@ -229,6 +229,23 @@ function parseNumber(val: string): number | null {
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
+/** The number a number box should hold. In a day, month or year box a whole date gives its part, never its first digits. */
+function numberFor(f: SensedField, val: string): number | null {
+  const t = norm(val);
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(t);
+  const el = f.el;
+  const lbl = `${f.ir.label.split(' | ')[0]} ${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''}`.toLowerCase();
+  const part = /\bmonth\b|\bmm\b/.test(lbl) ? 2 : /\bday\b|\bdd\b/.test(lbl) ? 3 : /\byear\b|\byyyy\b/.test(lbl) ? 1 : 0;
+  let n: number | null;
+  if (iso) n = part ? Number(iso[part]) : null;
+  else {
+    const named = part === 2 ? MONTHS.findIndex((m) => t.length >= 3 && m.startsWith(t.toLowerCase())) : -1;
+    n = named >= 0 ? named + 1 : parseNumber(t);
+  }
+  const max = el.getAttribute('role') === 'spinbutton' ? Number(el.getAttribute('aria-valuemax')) : 0;
+  return n !== null && max > 0 && n > max ? null : n;
+}
+
 /** Which part of a date a <select> holds, from its label or its options. */
 function datePartOf(f: SensedField, sel: HTMLSelectElement): 'month' | 'day' | 'year' | null {
   const lbl = `${f.ir.label} ${sel.getAttribute('aria-label') ?? ''} ${sel.name}`.toLowerCase();
@@ -741,8 +758,8 @@ const DRIVERS: Driver[] = [
     score: (f) => (f.ir.kind === 'spin' ? 88 : 0),
     read: (f) => norm((f.el as HTMLInputElement).value ?? f.el.getAttribute('aria-valuenow')),
     write: async (f, val) => {
-      const n = parseNumber(val);
-      if (n === null) throw new NoMatchError(`"${val}" is not a number`);
+      const n = numberFor(f, val);
+      if (n === null) throw new NoMatchError(`"${val}" is not a number this box takes`);
       const el = f.el as HTMLInputElement;
       if (!el.readOnly && 'value' in el) {
         focusEl(el);
@@ -1075,7 +1092,7 @@ const DRIVERS: Driver[] = [
       }
       if (inp instanceof HTMLInputElement && (inp.type === 'range' || inp.type === 'number')) {
         // "$120,000" or "120k" -> 120000; sliders then snap to their step.
-        const n = parseNumber(targetVal);
+        const n = numberFor(f, targetVal);
         if (n === null) throw new NoMatchError(`"${targetVal}" is not a number`);
         focusEl(inp);
         setNativeValue(inp, String(n));

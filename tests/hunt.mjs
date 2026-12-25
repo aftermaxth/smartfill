@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
@@ -830,6 +831,28 @@ const CHECKS = [
       assert.deepEqual(dom, { phone: '2015550199', boxes: ['boston', 'denver'], sub: 0 });
     },
   },
+  {
+    id: '20',
+    title: 'A date split into number boxes, and the own name asked twice',
+    async run({ page, panel, originA, setPanelConfig }) {
+      const go = async (file, profile, n) => {
+        await page.goto(`${originA}/${file}`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await setPanelConfig({ vars: {}, rules: [], profile });
+        await panel.locator('#scan').click();
+        await panel.waitForFunction((k) => document.querySelectorAll('.field-card').length >= k, n);
+        await panel.locator('#go').click();
+      };
+      await go('hunt-workday-controls.html', { firstName: 'Ada', startDate: '2027-05-18' }, 6);
+      await page.waitForFunction(() => Number(document.querySelector('#wd-yyyy').value) === 2027, null, { timeout: 8000 });
+      await page.waitForTimeout(400);
+      assert.deepEqual(await page.evaluate(() => ['mm', 'dd', 'yyyy'].map((k) => Number(document.querySelector(`#wd-${k}`).value))), [5, 18, 2027]);
+      await go('hunt-names-twice.html', { firstName: 'Ada', lastName: 'Lovelace' }, 6);
+      await page.waitForFunction(() => document.querySelector('#a2').value === 'Lovelace', null, { timeout: 8000 });
+      await page.waitForTimeout(400);
+      assert.deepEqual(await page.evaluate(() => ['a1', 'a2', 'b1', 'b2', 'c1', 'c2'].map((k) => document.getElementById(k).value)), ['Ada', 'Lovelace', 'Ada', 'Lovelace', '', ''], 'the own name twice, never for another person');
+    },
+  },
 ];
 
 async function run() {
@@ -889,7 +912,17 @@ async function run() {
   }
 }
 
-run().catch((err) => {
+/** All checks, in four browsers side by side. */
+async function runAll() {
+  const parts = [0, 1, 2, 3].map((k) => CHECKS.filter((_, i) => i % 4 === k).map((c) => c.id));
+  const codes = await Promise.all(parts.map((ids) => new Promise((ok) => {
+    const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...ids], { stdio: 'inherit' });
+    p.on('close', ok);
+  })));
+  if (codes.some((c) => c !== 0)) throw new Error('a hunt part failed');
+}
+
+(ONLY.size ? run() : runAll()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

@@ -10,9 +10,10 @@
     "assets": "node build.mjs && node store/make-assets.mjs",
     "test:unit": "node --test tests/unit.test.ts",
     "test:e2e": "node tests/e2e.mjs",
+    "test:hunt": "node tests/hunt.mjs",
     "test:tokens": "node tests/link-tokens.mjs",
     "test:prefill": "node tests/prefill.mjs",
-    "test": "npm run typecheck && npm run build && npm run test:unit && npm run test:e2e && npm run test:prefill"
+    "test": "npm run typecheck && npm run build && npm run test:unit && npm run test:e2e && npm run test:hunt && npm run test:prefill"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",
