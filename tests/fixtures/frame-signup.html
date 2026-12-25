@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Careers</title>
+<h1>Intern</h1>
+<form id="news" onsubmit="return false"><label>Email <input id="news-email" type="email"></label><div id="more"></div></form>
+<iframe id="form" style="width:600px;height:400px" srcdoc="<label>First name <input id='fn'></label><label>Last name <input id='ln'></label><label>Email <input id='em' type='email'></label><label>School <input id='sc'></label><label>Resume <input id='cv' type='file'></label><label>Degree <input id='dg'></label>"></iframe>
+<script>
+  // The site's own sign-up asks for more in a dialog once an e-mail address is typed.
+  document.querySelector('#news-email').addEventListener('input', () => {
+    document.querySelector('#more').innerHTML = '<div role="dialog" aria-modal="true" style="width:300px;height:120px"><label>First name <input id="news-fn"></label><label>ZIP code <input id="news-zip"></label></div>';
+  });
+</script>

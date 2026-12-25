@@ -85,13 +85,26 @@ async function sendToFrame<T>(
   ]);
 }
 
+type FrameSnap = ScanSnapshot & { frameId: number };
+
+/** The frames whose fields count. Reading and filling both go by this one rule. */
+function scopeFrames(all: FrameSnap[]): { frames: FrameSnap[]; modal?: FrameSnap } {
+  // A whole application embedded in the company's own page: the few boxes around it (a newsletter
+  // sign-up, a site search) are not part of it, and neither is a dialog they open.
+  const takesFile = (f: FrameSnap) => f.fields.some((x) => x.kind === 'file');
+  const files = all.filter(takesFile);
+  const app = files.length === 1 && files[0]!.frameId !== 0 && files[0]!.fields.length >= 5 ? files[0]! : undefined;
+  const valid = app ? all.filter((f) => f === app || f.fields.length * 2 > app.fields.length) : all;
+  // A dialog with nothing to fill in (a notice, or one in an invisible helper frame) does not hide a form in another frame.
+  const modal = valid.find((f) => f.hasModal && (f.fields.length > 0 || !valid.some((o) => o !== f && o.fields.length >= 3)));
+  return { frames: modal ? [modal] : valid, modal };
+}
+
 function buildScanResult(
   tabId: number,
   valid: (ScanSnapshot & { frameId: number })[]
 ): TabScanResult {
-  // A dialog with nothing to fill in (a notice, or one in an invisible helper frame) does not hide a form in another frame.
-  const modalFrame = valid.find((f) => f.hasModal && (f.fields.length > 0 || !valid.some((o) => o !== f && o.fields.length >= 3)));
-  const scoped = modalFrame ? [modalFrame] : valid;
+  const { frames: scoped, modal: modalFrame } = scopeFrames(valid);
   const fields: FieldIR[] = scoped.flatMap((snap) =>
     snap.fields.map((f) => ({ ...f, frameId: snap.frameId, id: `${snap.frameId}:${f.id}` }))
   );
@@ -295,8 +308,7 @@ function movedIds(
 
 /** Frames whose fields are in scope (only the modal's frame while a modal is open). */
 function scopedFrameIds(scan: TabScanResult): number[] {
-  const modal = scan.frames.find((f) => f.hasModal && (f.fields.length > 0 || !scan.frames.some((o) => o !== f && o.fields.length >= 3)));
-  return modal ? [modal.frameId] : scan.frames.map((f) => f.frameId);
+  return scopeFrames(scan.frames as FrameSnap[]).frames.map((f) => f.frameId);
 }
 
 async function applyFrames(

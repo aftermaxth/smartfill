@@ -450,6 +450,26 @@ async function run() {
     await page.goto(`${originA}/frame-notice.html`, { waitUntil: 'load' });
     await panel.locator('#scan').click();
     await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 4, null, { timeout: 5000 });
+    // Reading past the notice is not enough: the form has to be filled too.
+    const ada = { vars: {}, rules: [], profile: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', school: 'Stevens Institute of Technology' } };
+    await setPanelConfig(ada);
+    await panel.locator('#scan').click();
+    await panel.locator('#go').click();
+    const filled = (id, v) => page.waitForFunction(([i, w]) => document.querySelector('#form').contentDocument.querySelector(i).value === w, [id, v], { timeout: 8000 });
+    await filled('#ln', 'Lovelace');
+    // A newsletter sign-up around an embedded application is not part of it: never filled, and the dialog it opens hides nothing.
+    await page.goto(`${originA}/frame-signup.html`, { waitUntil: 'load' });
+    await setPanelConfig(ada);
+    await panel.locator('#scan').click();
+    await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 6, null, { timeout: 5000 });
+    await panel.locator('#go').click();
+    await filled('#em', 'ada@example.com');
+    assert.equal(await page.locator('#news-email').inputValue(), '', 'the sign-up is left alone');
+    await page.locator('#news-email').fill('x@example.com');
+    await page.locator('#news-zip').waitFor();
+    await panel.locator('#scan').click();
+    await page.waitForTimeout(1500);
+    assert.equal(await panel.locator('.field-card').count(), 6, 'the form is still read with the sign-up dialog open');
     pass('Test 3c: One box per question, a list left open, and a notice in another frame');
 
     // === TEST 4: Gemini Interactions API + General Input List + Protected-Field Zero-Leak Boundary ===
