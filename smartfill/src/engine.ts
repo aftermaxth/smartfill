@@ -241,7 +241,7 @@ function movedIds(
 
 /** Frames whose fields are in scope (only the modal's frame while a modal is open). */
 function scopedFrameIds(scan: TabScanResult): number[] {
-  const modal = scan.frames.find((f) => f.hasModal);
+  const modal = scan.frames.find((f) => f.hasModal && (f.fields.length > 0 || !scan.frames.some((o) => o !== f && o.fields.length >= 3)));
   return modal ? [modal.frameId] : scan.frames.map((f) => f.frameId);
 }
 

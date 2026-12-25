@@ -460,6 +460,57 @@ const CHECKS = [
       }
     },
   },
+  {
+    id: '11',
+    title: 'Cookie notice, chat bubble, and sign-in modal opening mid-fill do not hijack the form',
+    async run({ page, panel, originA, setPanelConfig }) {
+      const cfg = {
+        vars: {},
+        rules: [],
+        profile: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '555-123-4567', school: 'Stevens Institute of Technology' },
+      };
+      await setPanelConfig(cfg);
+      for (const mode of ['chat', 'cookie', 'signin']) {
+        await page.goto(`${originA}/hunt-overlay-midway.html?mode=${mode}&when=manual`, { waitUntil: 'domcontentloaded' });
+        await page.bringToFront();
+        await panel.locator('#scan').click();
+        await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 5);
+        await page.evaluate(() => window.__openOverlay());
+        await page.waitForTimeout(300);
+        await panel.locator('#go').click();
+        await page.waitForFunction(() => document.getElementById('school')?.value === 'Stevens Institute of Technology', null, { timeout: 10000 });
+        const got = await page.evaluate(() => ({
+          fn: document.getElementById('fn').value,
+          ln: document.getElementById('ln').value,
+          email: document.getElementById('email').value,
+          phone: document.getElementById('phone').value,
+          school: document.getElementById('school').value,
+          chatEmail: document.getElementById('chat-email').value,
+          chatMsg: document.getElementById('chat-msg').value,
+          cookieSearch: document.getElementById('cookie-search').value,
+          cookieAnalytics: document.getElementById('cookie-analytics').checked,
+          signinEmail: document.getElementById('signin-email').value,
+          signinPass: document.getElementById('signin-pass').value,
+          submitted: Boolean(window.__submitted),
+        }));
+        assert.deepEqual(got, {
+          fn: 'Ada', ln: 'Lovelace', email: 'ada@example.com', phone: '555-123-4567', school: 'Stevens Institute of Technology',
+          chatEmail: '', chatMsg: '', cookieSearch: '', cookieAnalytics: false, signinEmail: '', signinPass: '', submitted: false,
+        }, `mode=${mode}`);
+      }
+      await page.goto(`${originA}/hunt-overlay-midway.html?mode=chat&when=change`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 5);
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('school')?.value === 'Stevens Institute of Technology', null, { timeout: 10000 });
+      await page.waitForTimeout(200);
+      assert.equal(await panel.locator('.field-card').count(), 5);
+      assert.equal(await page.locator('#chat-email').inputValue(), '');
+      assert.equal(await page.locator('#school').inputValue(), 'Stevens Institute of Technology');
+      assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+    },
+  },
 ];
 
 async function run() {

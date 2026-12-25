@@ -1126,16 +1126,26 @@ function isTypedBox(el: Element): boolean {
 }
 
 export const COOKIE_RE = /cookie|gdpr|onetrust|consent-?(banner|manager)|\bcc-(window|banner)\b/i;
+const CHAT_RE = /\b(live[- ]?chat|chat with (us|recruiting|support)|intercom|drift|zendesk|messenger|support[- ]widget|help[- ]desk)\b/i;
+const SIGNIN_RE = /\b(sign[- ]?in|log[- ]?in|create (an )?account|verify your (email|account))\b/i;
 
 /**
- * A dialog that is not in the way of the form: a cookie notice (Lever and Ashby show one as role="dialog"), or a
- * box beside the page with nothing to fill in. Treating it as "the" dialog would hide every question behind it.
+ * A dialog that is not in the way of the form: a cookie notice (even with a vendor search box),
+ * a non-modal chat bubble, a sign-in overlay over a real form, or an empty side box. Treating it
+ * as "the" dialog would hide every question behind it and risk filling overlay email inputs.
  */
 function besideTheForm(d: Element, controls: Element[]): boolean {
   const inside = controls.filter((c) => composedContains(d, c));
-  if (COOKIE_RE.test(`${d.id} ${d.className} ${norm(d.textContent).slice(0, 300)}`)) return !inside.some(isTypedBox);
+  const outsideCount = controls.length - inside.length;
+  const meta = `${d.id} ${d.className} ${d.getAttribute('aria-label') ?? ''} ${norm(d.textContent).slice(0, 300)}`;
+  if (COOKIE_RE.test(meta)) {
+    return !inside.some((c) => isTypedBox(c) && !(c instanceof HTMLInputElement && c.type === 'search'));
+  }
   const blocks = d.getAttribute('aria-modal') === 'true' || d.matches(':modal');
-  return !blocks && !inside.length;
+  if (!blocks && (!inside.length || (outsideCount >= 2 && CHAT_RE.test(meta)))) return true;
+  const hasPassword = inside.some((c) => c instanceof HTMLInputElement && c.type === 'password');
+  if (outsideCount >= 2 && hasPassword && SIGNIN_RE.test(meta)) return true;
+  return false;
 }
 
 function sensePageInner(scopeRoot?: Element): SenseResult {

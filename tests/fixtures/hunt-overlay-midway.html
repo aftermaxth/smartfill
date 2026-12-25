@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Job Application — Mid-Fill Overlays</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; max-width: 680px; }
+    .field { margin: 12px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    input[type="text"], input[type="email"], input[type="tel"], input[type="password"], input[type="search"], textarea {
+      width: 100%; max-width: 360px; padding: 6px 8px; box-sizing: border-box;
+    }
+    .overlay-chat {
+      position: fixed; right: 20px; bottom: 20px; width: 280px;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 10px;
+      padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 900;
+    }
+    .overlay-cookie {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: #f8fafc; border-top: 2px solid #94a3b8;
+      padding: 14px 20px; box-shadow: 0 -4px 16px rgba(0,0,0,.12); z-index: 950;
+    }
+    .backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,.45);
+      display: flex; align-items: center; justify-content: center; z-index: 1000;
+    }
+    .modal {
+      background: #fff; border-radius: 10px; padding: 20px; width: 340px;
+      box-shadow: 0 12px 32px rgba(0,0,0,.25);
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Software Engineer Application</h1>
+  <form id="app-form">
+    <div class="field">
+      <label for="fn">First name</label>
+      <input id="fn" name="firstName" type="text" required>
+    </div>
+    <div class="field">
+      <label for="ln">Last name</label>
+      <input id="ln" name="lastName" type="text" required>
+    </div>
+    <div class="field">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required>
+    </div>
+    <div class="field">
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel">
+    </div>
+    <div class="field">
+      <label for="school">School or university</label>
+      <input id="school" name="school" type="text">
+    </div>
+    <button type="submit">Submit application</button>
+  </form>
+
+  <!-- Mode: chat — fixed bottom-right recruiting chat bubble (non-modal role="dialog") -->
+  <div id="chat-widget" class="overlay-chat hidden" role="dialog" aria-label="Chat with recruiting team">
+    <h2 style="font-size:15px;margin:0 0 8px">Questions? Chat with us</h2>
+    <div class="field">
+      <label for="chat-email">Email</label>
+      <input id="chat-email" name="chatEmail" type="email" placeholder="you@company.com">
+    </div>
+    <div class="field">
+      <label for="chat-msg">Message</label>
+      <textarea id="chat-msg" name="chatMessage" rows="2" placeholder="Ask a recruiter..."></textarea>
+    </div>
+    <button type="button" id="chat-send">Send</button>
+    <button type="button" id="chat-close">Close</button>
+  </div>
+
+  <!-- Mode: cookie — cookie preferences banner with vendor search input -->
+  <div id="cookie-banner" class="overlay-cookie hidden" role="dialog" aria-label="Cookie preferences">
+    <h2 style="font-size:15px;margin:0 0 6px">We value your privacy (Cookie Notice)</h2>
+    <p style="margin:0 0 8px">Manage your cookie consent preferences below.</p>
+    <div class="field">
+      <label for="cookie-search">Search cookie vendors</label>
+      <input id="cookie-search" name="vendorSearch" type="search" placeholder="Search vendors...">
+    </div>
+    <label style="display:inline-flex;gap:6px;font-weight:400;margin-right:12px">
+      <input id="cookie-analytics" type="checkbox"> Analytics cookies
+    </label>
+    <button type="button" id="cookie-accept">Accept all</button>
+  </div>
+
+  <!-- Mode: signin — sign-in prompt modal that pops up mid-session -->
+  <div id="signin-backdrop" class="backdrop hidden">
+    <div id="signin-dialog" class="modal" role="dialog" aria-modal="true" aria-label="Sign in to save your progress">
+      <h2 style="font-size:16px;margin:0 0 8px">Sign in to save your progress</h2>
+      <div class="field">
+        <label for="signin-email">Email</label>
+        <input id="signin-email" name="signinEmail" type="email">
+      </div>
+      <div class="field">
+        <label for="signin-pass">Password</label>
+        <input id="signin-pass" name="signinPassword" type="password">
+      </div>
+      <button type="button" id="signin-go">Sign in</button>
+      <button type="button" id="signin-dismiss">Continue as guest</button>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const mode = params.get('mode') || 'chat';
+    const when = params.get('when') || 'change'; // 'change' (mid-fill on #fn) or 'manual'
+
+    let opened = false;
+    function openOverlay() {
+      if (opened) return;
+      opened = true;
+      if (mode === 'chat') document.getElementById('chat-widget').classList.remove('hidden');
+      else if (mode === 'cookie') document.getElementById('cookie-banner').classList.remove('hidden');
+      else if (mode === 'signin') document.getElementById('signin-backdrop').classList.remove('hidden');
+    }
+
+    window.__openOverlay = openOverlay;
+    if (when === 'change') {
+      document.getElementById('fn').addEventListener('change', openOverlay, { once: true });
+    }
+    document.getElementById('chat-close').addEventListener('click', () => {
+      document.getElementById('chat-widget').classList.add('hidden');
+    });
+    document.getElementById('cookie-accept').addEventListener('click', () => {
+      document.getElementById('cookie-banner').classList.add('hidden');
+    });
+    document.getElementById('signin-dismiss').addEventListener('click', () => {
+      document.getElementById('signin-backdrop').classList.add('hidden');
+    });
+    document.getElementById('app-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      window.__submitted = true;
+    });
+  </script>
+</body>
+</html>
