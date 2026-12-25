@@ -1,5 +1,5 @@
 import { comboDisplayValue, controlledOptionRoots, isBoxVisible, looksLikeTagInput, MATH_WRAPPER_SEL, isPicked, noteDriverWrite, optionLabel, queryAllDeep, tagChips, type SensedField } from './sense.ts';
-import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch } from './shared.ts';
+import { nap, norm, sendsForm, SUBMIT_CTA_RE, valuesEquivalent, containsWord, escapeRe, pickOptionMatch, isSearchedList } from './shared.ts';
 import type { FieldKind, Rule } from './types.ts';
 
 /** Clicks for filling only: never the page's own Submit / Apply / Next button, whatever a value says. */
@@ -124,9 +124,16 @@ function visibleComboOptions(scopeRoot?: Element | null): Element[] {
   return comboOptionsIn(scopeRoot).filter((o) => !shownBefore?.has(o));
 }
 
-/** "No options", "Loading...": what a list says while its choices are on their way, not a choice. */
-const isNotice = (o: Element): boolean =>
-  /no-options|menu-notice|loading/i.test(o.getAttribute('class') ?? '') || /^(no (options|results|matches)( found)?|loading|searching)\W*$/i.test(norm(o.textContent));
+/** "No options", "Loading...", "Searching majors...": what a list says while its choices are on their way, not a choice. */
+const isNotice = (o: Element): boolean => {
+  if (/no-options|menu-notice|loading/i.test(o.getAttribute('class') ?? '')) return true;
+  const t = norm(o.textContent);
+  return (
+    /^(no (options|results|matches)( found)?( for\b.*)?|nothing found|type (more|at least|to search)\b.*)\W*$/i.test(t) ||
+    /^(loading|searching|finding|fetching)(\s+\w+){0,2}\s*(\.{2,}|…)$/i.test(t) ||
+    /^(loading|searching)\W*$/i.test(t)
+  );
+};
 
 function comboOptionsIn(scopeRoot?: Element | null): Element[] {
   const raw = (
@@ -154,7 +161,8 @@ function waitForOptionList(
   want: string,
   scopeContainer?: Element | null,
   timeoutMs = 700,
-  stale?: string
+  stale?: string,
+  waitForMatch = false
 ): Promise<Element[]> {
   const readNow = (): Element[] => {
     const scoped = scopeContainer ? visibleComboOptions(scopeContainer) : [];
@@ -168,7 +176,8 @@ function waitForOptionList(
       want
     );
     // The list from before the typing says nothing about what the site finds.
-    return 'index' in hit || listText(opts) !== stale;
+    // When waitForMatch is true (an earlier query may reply out of order), keep waiting for a match.
+    return 'index' in hit || (!waitForMatch && listText(opts) !== stale);
   };
 
   const immediate = readNow();
@@ -433,14 +442,16 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
     const stale = opts.length ? listText(opts) : undefined;
     setNativeValue(inner, val);
     if (!visibleComboOptions(scopeContainer).length) emitKeys(inner, 'ArrowDown');
-    // A type-ahead (city, school) often asks a server for its list: that takes longer than opening a menu.
-    const typeahead = /list|both/.test(inner.getAttribute('aria-autocomplete') ?? '') && !f.ir.options?.length;
+    // A type-ahead (city, school, company) often asks a server for its list: that takes longer than opening a menu.
+    const typeahead =
+      !f.ir.options?.length &&
+      (/list|both/.test(inner.getAttribute('aria-autocomplete') ?? '') || isSearchedList(f.ir.label));
     // Some keep only suggestions with the very words typed: "Hoboken, NJ" hides "Hoboken, New Jersey, United States".
     const city = typeahead ? /^([^,]{3,}),\s*\S/.exec(val)?.[1] : undefined;
     let waited = await waitForOptionList(val, scopeContainer, typeahead ? (city ? 1500 : TYPEAHEAD_MS) : stale ? TYPEAHEAD_MS : undefined, stale);
     if (city && !waited.length) {
       setNativeValue(inner, city);
-      waited = await waitForOptionList(val, scopeContainer, TYPEAHEAD_MS);
+      waited = await waitForOptionList(val, scopeContainer, TYPEAHEAD_MS, undefined, true);
     }
     if (waited.length) {
       const pick = pickOptionMatch(
@@ -459,7 +470,8 @@ async function pickInCombo(f: SensedField, val: string): Promise<string | void> 
       throw new NoMatchError('error' in pick ? pick.error : `No option matches "${val}"`);
     }
     // The site looked and found nothing: the words left in the box would not count as an answer, and its list would stay open.
-    if (typeahead && queryAllDeep('[role="listbox"], [class*="menu"]').some((l) => isBoxVisible(l) && isNotice(l))) {
+    const expanded = inner.getAttribute('aria-expanded') === 'true' || trigger.getAttribute('aria-expanded') === 'true';
+    if ((typeahead || expanded) && queryAllDeep('[role="listbox"], [class*="menu"]').some((l) => isBoxVisible(l) && isNotice(l))) {
       setNativeValue(inner, '');
       // The whole list may word it shorter: "Black or African American" for "Black or African American (Not Hispanic or Latino)".
       const whole = await waitForOptionList(val, scopeContainer, 500);

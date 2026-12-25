@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Async Typeahead Comboboxes</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; }
+    .field { margin: 18px 0; position: relative; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    .select__container { position: relative; width: 360px; }
+    .select__control { border: 1px solid #888; border-radius: 4px; padding: 4px 8px; background: #fff; }
+    .select__single-value { font-size: 13px; color: #111; }
+    .select__control input, .combo-input {
+      box-sizing: border-box;
+      width: 100%;
+      border: 0;
+      outline: none;
+      font: inherit;
+      padding: 4px 0;
+    }
+    .combo-input { border: 1px solid #888; border-radius: 4px; padding: 7px 10px; width: 360px; }
+    .menu {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      background: #fff;
+      border: 1px solid #555;
+      max-height: 180px;
+      overflow: auto;
+      z-index: 100;
+    }
+    .opt, .status-row { padding: 6px 10px; }
+    .opt { cursor: pointer; }
+    .opt:hover { background: #eef2ff; }
+    .status-row { color: #666; font-style: italic; }
+  </style>
+</head>
+<body>
+  <h1>Async Typeahead Application</h1>
+  <form id="f" onsubmit="return false">
+    <!-- Case 1: Late response (750ms) showing "Loading..." first -->
+    <div class="field">
+      <div class="select__container" id="wrap-school">
+        <label for="school">School</label>
+        <div class="select__control">
+          <div class="select__single-value" id="school-val"></div>
+          <input id="school" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-school" placeholder="Search school...">
+        </div>
+      </div>
+    </div>
+
+    <!-- Case 2: No aria-autocomplete, shows "No results" briefly before async matches arrive at 850ms -->
+    <div class="field">
+      <label for="company">Current company</label>
+      <input id="company" class="combo-input" role="combobox" aria-expanded="false" aria-controls="lb-company" placeholder="Search company...">
+      <div id="wrap-company" style="position:relative;width:360px;"></div>
+    </div>
+
+    <!-- Case 3: Shows custom "Searching colleges..." text inside role="option" before real results at 550ms -->
+    <div class="field">
+      <label for="major">Major</label>
+      <input id="major" class="combo-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-major" placeholder="Search major...">
+      <div id="wrap-major" style="position:relative;width:360px;"></div>
+    </div>
+
+    <!-- Case 4: Out-of-order responses: full "Hoboken, NJ" query arrives late (1650ms) AFTER shorter "Hoboken" query (200ms) -->
+    <div class="field">
+      <label for="city">Location</label>
+      <input id="city" class="combo-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-city" placeholder="Start typing city...">
+      <div id="wrap-city" style="position:relative;width:360px;"></div>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    const makeMenu = (parent, id, rows, onPick) => {
+      parent.querySelector(`#${id}`)?.remove();
+      const m = document.createElement('div');
+      m.id = id;
+      m.className = 'menu';
+      m.setAttribute('role', 'listbox');
+      for (const row of rows) {
+        const div = document.createElement('div');
+        div.className = row.status ? 'status-row' : 'opt';
+        if (!row.status || row.asOption) div.setAttribute('role', 'option');
+        div.textContent = row.text;
+        if (!row.status) {
+          div.addEventListener('mousedown', (e) => e.preventDefault());
+          div.addEventListener('click', () => onPick(row.text));
+        }
+        m.append(div);
+      }
+      parent.append(m);
+      return m;
+    };
+
+    // Case 1: School — "Loading..." (role=status style) for 750ms, then real match
+    (() => {
+      const inp = document.getElementById('school');
+      const wrap = document.getElementById('wrap-school');
+      const valEl = document.getElementById('school-val');
+      const DB = ['MIT', 'Stanford University', 'Stevens Institute of Technology', 'University of Oxford'];
+      let t;
+      const close = () => { clearTimeout(t); wrap.querySelector('#lb-school')?.remove(); inp.setAttribute('aria-expanded', 'false'); };
+      inp.addEventListener('input', () => {
+        clearTimeout(t);
+        const q = inp.value.trim().toLowerCase();
+        if (!q) { close(); return; }
+        makeMenu(wrap, 'lb-school', [{ text: 'Loading...', status: true, asOption: false }], () => {});
+        inp.setAttribute('aria-expanded', 'true');
+        t = setTimeout(() => {
+          const hits = DB.filter((s) => s.toLowerCase().includes(q));
+          makeMenu(
+            wrap,
+            'lb-school',
+            hits.length ? hits.map((text) => ({ text })) : [{ text: 'No results', status: true, asOption: false }],
+            (text) => { valEl.textContent = text; inp.value = ''; inp.dataset.picked = text; close(); }
+          );
+        }, 750);
+      });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      inp.addEventListener('blur', () => setTimeout(close, 80));
+    })();
+
+    // Case 2: Current company — omits aria-autocomplete, flashes "No results" synchronously, then answers at 850ms
+    (() => {
+      const inp = document.getElementById('company');
+      const wrap = document.getElementById('wrap-company');
+      const DB = ['Analytical Engines Ltd', 'Babbage Labs', 'Northstar Robotics'];
+      let t;
+      const close = () => { clearTimeout(t); wrap.querySelector('#lb-company')?.remove(); inp.setAttribute('aria-expanded', 'false'); };
+      inp.addEventListener('input', () => {
+        clearTimeout(t);
+        const q = inp.value.trim().toLowerCase();
+        if (!q) { close(); return; }
+        makeMenu(wrap, 'lb-company', [{ text: 'No results', status: true, asOption: true }], () => {});
+        inp.setAttribute('aria-expanded', 'true');
+        t = setTimeout(() => {
+          const hits = DB.filter((s) => s.toLowerCase().includes(q));
+          makeMenu(
+            wrap,
+            'lb-company',
+            hits.length ? hits.map((text) => ({ text })) : [{ text: 'No results', status: true, asOption: true }],
+            (text) => { inp.value = text; inp.dataset.picked = text; close(); }
+          );
+        }, 850);
+      });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      inp.addEventListener('blur', () => setTimeout(close, 80));
+    })();
+
+    // Case 3: Major — renders "Searching majors..." inside role="option" for 550ms before real matches
+    (() => {
+      const inp = document.getElementById('major');
+      const wrap = document.getElementById('wrap-major');
+      const DB = ['Computer Science', 'Mechanical Engineering', 'Mathematics'];
+      let t;
+      const close = () => { clearTimeout(t); wrap.querySelector('#lb-major')?.remove(); inp.setAttribute('aria-expanded', 'false'); };
+      inp.addEventListener('input', () => {
+        clearTimeout(t);
+        const q = inp.value.trim().toLowerCase();
+        if (!q) { close(); return; }
+        makeMenu(wrap, 'lb-major', [{ text: 'Searching majors...', status: true, asOption: true }], () => {});
+        inp.setAttribute('aria-expanded', 'true');
+        t = setTimeout(() => {
+          const hits = DB.filter((s) => s.toLowerCase().includes(q));
+          makeMenu(
+            wrap,
+            'lb-major',
+            hits.length ? hits.map((text) => ({ text })) : [{ text: 'No results found for "' + inp.value + '"', status: true, asOption: true }],
+            (text) => { inp.value = text; inp.dataset.picked = text; close(); }
+          );
+        }, 550);
+      });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      inp.addEventListener('blur', () => setTimeout(close, 80));
+    })();
+
+    // Case 4: Location — naive async fetch WITHOUT abort/sequence check (classic out-of-order race)
+    // "Hoboken, NJ" takes 1650ms and returns stale ["Hoboken Terminal, NJ"]
+    // "Hoboken" takes 150ms and returns ["Hoboken, New Jersey, United States"]
+    (() => {
+      const inp = document.getElementById('city');
+      const wrap = document.getElementById('wrap-city');
+      const log = (window.__cityEvents = []);
+      const close = () => { wrap.querySelector('#lb-city')?.remove(); inp.setAttribute('aria-expanded', 'false'); };
+      inp.addEventListener('input', () => {
+        const q = inp.value.trim();
+        log.push(`query:${q}`);
+        if (!q) { close(); return; }
+        inp.setAttribute('aria-expanded', 'true');
+        const delay = q.includes(',') ? 1650 : 150;
+        setTimeout(() => {
+          const hits = q.includes(',') ? ['Hoboken Terminal, NJ'] : q.toLowerCase().includes('hoboken') ? ['Hoboken, New Jersey, United States'] : [];
+          log.push(`reply:${q}->${hits.join('|')}`);
+          makeMenu(
+            wrap,
+            'lb-city',
+            hits.length ? hits.map((text) => ({ text })) : [{ text: 'No results', status: true, asOption: false }],
+            (text) => { inp.value = text; inp.dataset.picked = text; close(); }
+          );
+        }, delay);
+      });
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      inp.addEventListener('blur', () => setTimeout(close, 80));
+    })();
+  </script>
+</body>
+</html>

@@ -161,6 +161,45 @@ const CHECKS = [
     },
   },
   {
+    id: '4',
+    title: 'Async comboboxes (late replies, status notices in options, out-of-order responses)',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-async-combobox.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        rules: [
+          { match: 'current company', value: 'Analytical Engines Ltd' },
+          { match: 'major', value: 'Computer Science' },
+          { match: 'location', value: 'Hoboken, NJ' },
+        ],
+        profile: { school: 'Stevens Institute of Technology' },
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 4, null, { timeout: 10000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(
+        () => ['#school', '#company', '#major', '#city'].every((s) => document.querySelector(s)?.dataset.picked),
+        null,
+        { timeout: 20000 }
+      );
+      const got = await page.evaluate(() => ({
+        schoolPicked: document.querySelector('#school').dataset.picked || '',
+        schoolVal: document.querySelector('#school-val').textContent.trim(),
+        companyPicked: document.querySelector('#company').dataset.picked || '',
+        majorPicked: document.querySelector('#major').dataset.picked || '',
+        cityPicked: document.querySelector('#city').dataset.picked || '',
+      }));
+      assert.deepEqual(got, {
+        schoolPicked: 'Stevens Institute of Technology',
+        schoolVal: 'Stevens Institute of Technology',
+        companyPicked: 'Analytical Engines Ltd',
+        majorPicked: 'Computer Science',
+        cityPicked: 'Hoboken, New Jersey, United States',
+      });
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {
