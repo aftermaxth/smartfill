@@ -1581,6 +1581,9 @@ async function run() {
       const reread = (await tool('smartfill_read_application', { urls: [moved], all: true })).applications[0];
       assert.equal(reread.app, first.app, JSON.stringify(reread));
       assert.equal(ctx.pages().length, open, 'no second tab for the same application');
+      // Read on its own after it was read as one of several: still the same tab.
+      await tool('smartfill_read_application', { url: moved, all: true });
+      assert.equal(ctx.pages().length, open, 'no second tab when it is read on its own');
       const movedTab = ctx.pages().find((p) => p.url().includes('/careers/1'));
       assert.equal(await movedTab.locator('#why').inputValue(), 'Robots on the move.');
       await movedTab.close();

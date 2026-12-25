@@ -1510,7 +1510,9 @@ async function pageLoaded(tabId: number, at: (url: string) => boolean): Promise<
  * query, so a page's text cannot make the AI carry anything out in it. Returns why it could not, or ''.
  */
 /** Where an address led when its site sent the tab on to another one (a job board to the company's own page). */
-const landed = new Map<string, { tab: number; key: string }>();
+type Landing = { tab: number; key: string };
+/** Kept for the browser session, one entry per address: this panel and its hidden copies all need to know it. */
+const landing = async (key: string): Promise<Landing | undefined> => (await chrome.storage.session.get(`landed:${key}`))[`landed:${key}`] as Landing | undefined;
 
 async function openApplication(raw: string): Promise<string> {
   let url: URL;
@@ -1527,7 +1529,7 @@ async function openApplication(raw: string): Promise<string> {
     .sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
   let id = open[0]?.id;
   // Opened before, and now under another address: opening it again would load a new form and lose what is filled in.
-  const was = id === undefined ? landed.get(jobKey(raw)) : undefined;
+  const was = id === undefined ? await landing(jobKey(raw)) : undefined;
   if (was) {
     const tab = await chrome.tabs.get(was.tab).catch(() => null);
     if (/^https?:/.test(tab?.url ?? '') && jobKey(tab!.url!) === was.key) id = was.tab;
@@ -1554,7 +1556,7 @@ async function openApplication(raw: string): Promise<string> {
   }
   const why = await readyForm(id, base);
   const end = (await chrome.tabs.get(id)).url ?? '';
-  if (!why && /^https?:/.test(end) && jobKey(end) !== jobKey(raw)) landed.set(jobKey(raw), { tab: id, key: jobKey(end) });
+  if (!why && /^https?:/.test(end) && jobKey(end) !== jobKey(raw)) await chrome.storage.session.set({ [`landed:${jobKey(raw)}`]: { tab: id, key: jobKey(end) } });
   return why;
 }
 
