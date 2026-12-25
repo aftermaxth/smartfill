@@ -769,6 +769,37 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: '18',
+    title: 'Dependent select waits for async options and phone extension does not get phone number',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-dependent-dropdown.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        profile: { country: 'United States', phone: '201-555-0199' },
+        rules: [{ match: 'state|province', value: 'New Jersey' }],
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 4, null, { timeout: 8000 });
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.getElementById('state')?.value === 'New Jersey', null, { timeout: 8000 });
+      const dom = await page.evaluate(() => ({
+        country: document.getElementById('country').value,
+        state: document.getElementById('state').value,
+        phone: document.getElementById('phone').value,
+        phoneExt: document.getElementById('phone-ext').value,
+        sub: window.__submitted,
+      }));
+      assert.deepEqual(dom, {
+        country: 'United States',
+        state: 'New Jersey',
+        phone: '201-555-0199',
+        phoneExt: '',
+        sub: 0,
+      });
+    },
+  },
 ];
 
 async function run() {

@@ -785,15 +785,25 @@ const DRIVERS: Driver[] = [
         return norm(opt.textContent);
       }
       const want = norm(val).toLowerCase();
-      const opts = [...sel.options].filter(
-        (o, i) =>
-          !o.disabled &&
-          !(
-            i === 0 &&
-            (o.getAttribute('value') === '' ||
-              (!o.getAttribute('value') && /^(choose|select|pick|--+|none)\b/i.test(norm(o.textContent))))
-          )
-      );
+      const readOpts = () =>
+        [...sel.options].filter(
+          (o, i) =>
+            !o.disabled &&
+            !(
+              i === 0 &&
+              (o.getAttribute('value') === '' ||
+                (!o.getAttribute('value') && /^(choose|select|pick|--+|none|loading)\b/i.test(norm(o.textContent))))
+            )
+        );
+      let opts = readOpts();
+      const looksLoading = () =>
+        opts.length === 0 || (opts.length === 1 && /\bloading|fetching|updating\b/i.test(norm(opts[0]!.textContent)));
+      if (looksLoading()) {
+        for (const end = performance.now() + 2000; looksLoading() && performance.now() < end; ) {
+          await nap(60);
+          opts = readOpts();
+        }
+      }
       let opt: HTMLOptionElement | undefined = opts.find((o) => o.value.toLowerCase() === want);
       if (!opt || norm(opt.text).toLowerCase() !== want) {
         const pick = pickOptionMatch(

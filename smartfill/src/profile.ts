@@ -83,7 +83,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     excludeMatch: SOMEONE_ELSE,
     placeholder: 'e.g. +1',
   },
-  { key: 'phone', label: 'Phone', group: 'Contact', input: 'tel', match: 'phone|mobile|cell(ular)?\\b|telephone', excludeMatch: SOMEONE_ELSE },
+  { key: 'phone', label: 'Phone', group: 'Contact', input: 'tel', match: 'phone|mobile|cell(ular)?\\b|telephone', excludeMatch: `${SOMEONE_ELSE}|(?:^|[\\s_-])(?:extension|ext)(?=$|[\\s_.-])(?!\\s*optional)` },
   {
     key: 'country',
     label: 'Country',

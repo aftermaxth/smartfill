@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dependent Dropdown &amp; Phone Extension - Acme Careers</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .field { margin: 16px 0; display: flex; flex-direction: column; gap: 4px; max-width: 440px; }
+    .phone-row { display: flex; gap: 12px; align-items: flex-end; max-width: 440px; margin: 16px 0; }
+    .phone-row .main { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+    .phone-row .ext { width: 110px; display: flex; flex-direction: column; gap: 4px; }
+    label { font-weight: 600; }
+    input, select { padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>Location &amp; Contact</h1>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <div class="field">
+      <label for="country">Country</label>
+      <select id="country" name="country">
+        <option value="">Select country...</option>
+        <option value="United States">United States</option>
+        <option value="Canada">Canada</option>
+        <option value="United Kingdom">United Kingdom</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="state">State / Province</label>
+      <select id="state" name="state">
+        <option value="">Select a country first</option>
+      </select>
+    </div>
+
+    <div class="phone-row">
+      <div class="main">
+        <label for="phone">Phone number</label>
+        <input id="phone" type="tel" name="phone">
+      </div>
+      <div class="ext">
+        <label for="phone-ext">Phone extension</label>
+        <input id="phone-ext" type="text" name="phone_extension" placeholder="Ext.">
+      </div>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+
+  <script>
+    window.__submitted = 0;
+    const STATES = {
+      'United States': ['California', 'Massachusetts', 'New Jersey', 'New York'],
+      'Canada': ['British Columbia', 'Ontario', 'Quebec'],
+      'United Kingdom': ['England', 'Scotland', 'Wales'],
+    };
+    const country = document.getElementById('country');
+    const state = document.getElementById('state');
+    let timer = null;
+    country.addEventListener('change', () => {
+      clearTimeout(timer);
+      state.innerHTML = '<option value="">Loading...</option>';
+      const list = STATES[country.value] || [];
+      timer = setTimeout(() => {
+        state.innerHTML = list.length
+          ? '<option value="">Select state...</option>' + list.map((s) => `<option value="${s}">${s}</option>`).join('')
+          : '<option value="">Select a country first</option>';
+        state.dataset.loadedFor = country.value;
+      }, 220);
+    });
+  </script>
+</body>
+</html>

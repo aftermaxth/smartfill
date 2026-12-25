@@ -682,7 +682,7 @@ function isDatePicker(el: HTMLInputElement): boolean {
 function isPlaceholderOption(o: HTMLOptionElement, index: number): boolean {
   if (o.disabled) return true;
   if (index !== 0) return false;
-  return o.getAttribute('value') === '' || (!o.getAttribute('value') && /^(choose|select|pick|--+|none)\b/i.test(norm(o.textContent)));
+  return o.getAttribute('value') === '' || (!o.getAttribute('value') && /^(choose|select|pick|--+|none|loading)\b/i.test(norm(o.textContent)));
 }
 
 /**
