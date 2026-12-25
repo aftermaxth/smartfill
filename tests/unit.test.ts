@@ -836,3 +836,33 @@ test('postingOnly: the form\'s own words are not sent twice', () => {
   ];
   assert.equal(postingOnly('Robot Test Intern\nYou will break robots.\nWhy us?\n✱\nCan you travel?\nYes\nNo\nUpload File', fields), 'Robot Test Intern\nYou will break robots.');
 });
+
+/** What My info answers to one question, as the choice that gets picked ('' when it is left to the user). */
+const picksFor = (label: string, options: string[], profile: Record<string, string>): string => {
+  const cfg = effectiveConfig({ vars: {}, rules: [], profile } as Config);
+  const r = resolveField(baseField({ kind: 'choice', label, prompt: '', options }), 'https://x.test', cfg, {});
+  const hit = r ? pickOptionMatch(options, r.value) : null;
+  return hit && 'index' in hit ? options[hit.index]! : '';
+};
+
+test('degree: "BE" is a degree, the word "be" is not', () => {
+  for (const degree of ['Bachelor of Engineering', 'B.E.', 'BE']) {
+    const p = (o: string[]) => picksFor('Degree', o, { degree });
+    assert.equal(p(['Some college, to be completed', 'Undergraduate', 'Graduate']), 'Undergraduate');
+    assert.equal(p(['Degree to be completed', "Bachelor's Degree"]), "Bachelor's Degree");
+    assert.equal(p(['High School Diploma', "Bachelor's Degree (or equivalent)", "Master's Degree"]), "Bachelor's Degree (or equivalent)");
+    assert.equal(p(['Bachelor of Arts', 'Bachelor of Science', 'Bachelor of Engineering']), 'Bachelor of Engineering');
+    assert.equal(p(["Bachelor's degree in progress", "Bachelor's degree completed"]), '');
+  }
+});
+
+test('a "not" beside the question does not turn it around', () => {
+  const p = (q: string) => picksFor(q, ['Yes', 'No'], { workAuth: 'Yes', sponsorship: 'No', relocate: 'Yes' });
+  assert.equal(p('Are you legally authorized to work in the United States? This role does not offer sponsorship.'), 'Yes');
+  assert.equal(p('Are you willing to relocate? Relocation assistance is not provided.'), 'Yes');
+  assert.equal(p('Are you willing to relocate if you are not local?'), 'Yes');
+  assert.equal(p('Will you require sponsorship? We do not sponsor visas for this role.'), 'No');
+  assert.equal(p('Do you need sponsorship for work authorization?'), 'No');
+  assert.equal(p('Are you NOT authorized to work in the United States?'), '');
+  assert.equal(p('Are you authorized to work in the United States and do not require sponsorship?'), '');
+});

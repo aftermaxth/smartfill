@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Review cases - Acme Careers</title></head>
+<body>
+  <h1>Application</h1>
+  <form onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <div><label for="phone">Phone number</label><input id="phone" maxlength="10"></div>
+    <div class="group">
+      <p>Which offices can you work in?</p>
+      <div class="field"><label><input type="checkbox" name="office" value="1" id="boston"> Boston</label></div>
+      <div class="field"><label><input type="checkbox" name="office" value="2" id="denver"> Denver</label></div>
+      <div class="field"><label><input type="checkbox" name="office" value="3" id="austin"> Austin</label></div>
+    </div>
+    <div><label for="study">Field of study</label><input id="study" aria-describedby="study-hint"><p id="study-hint">Only required if you are a student</p></div>
+    <div><label for="notes">Degree notes</label><input id="notes" aria-describedby="notes-hint"><p id="notes-hint">No degree required</p></div>
+    <div><label for="town">Town</label><input id="town" aria-describedby="town-hint"><p id="town-hint">Town is required.</p></div>
+    <button type="submit">Submit application</button>
+  </form>
+</body>
+</html>

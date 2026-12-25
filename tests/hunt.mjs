@@ -800,6 +800,36 @@ const CHECKS = [
       });
     },
   },
+  {
+    id: 'review',
+    title: 'Digits-only phone box, one list with each choice in its own box, and hints that do not mean required',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-review.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({
+        vars: {},
+        profile: { phone: '201-555-0199', country: 'United States' },
+        rules: [{ match: 'which offices', value: 'Boston; Denver' }],
+      });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 5, null, { timeout: 8000 });
+      const cards = await panel.evaluate(() =>
+        [...document.querySelectorAll('.field-card')].map((c) => [c.querySelector('.field-label').textContent.trim(), Boolean(c.querySelector('.req'))])
+      );
+      assert.equal(cards.length, 5);
+      assert.deepEqual(Object.fromEntries(cards), Object.fromEntries([
+        ['Phone number', false], ['Which offices can you work in?', false], ['Field of study', false], ['Degree notes', false], ['Town', true],
+      ]));
+      await panel.locator('#go').click();
+      await page.waitForFunction(() => document.querySelector('#denver').checked, null, { timeout: 8000 });
+      const dom = await page.evaluate(() => ({
+        phone: document.querySelector('#phone').value,
+        boxes: [...document.querySelectorAll('input:checked')].map((x) => x.id),
+        sub: window.__submitted ?? 0,
+      }));
+      assert.deepEqual(dom, { phone: '2015550199', boxes: ['boston', 'denver'], sub: 0 });
+    },
+  },
 ];
 
 async function run() {

@@ -1063,6 +1063,13 @@ const DRIVERS: Driver[] = [
           }
         }
       }
+      if (inp.maxLength > 0 && targetVal.length > inp.maxLength && (inp.type === 'tel' || /\b(phone|mobile|cell)/i.test(f.ir.label.split(' | ')[0]!))) {
+        // A phone box with room for the digits only.
+        const digits = targetVal.replace(/\D/g, '');
+        const plus = targetVal.trim().startsWith('+');
+        const forms = [plus ? `+${digits}` : digits, ...(/^1\d{10}$/.test(digits) ? [digits.slice(1)] : [])];
+        targetVal = forms.find((x) => x.length >= 7 && x.length <= inp.maxLength) ?? targetVal;
+      }
       if (inp.maxLength > 0 && targetVal.length > inp.maxLength) {
         throw new NoMatchError(`Too long for this box (${targetVal.length} chars, max ${inp.maxLength})`);
       }

@@ -138,7 +138,16 @@ function findCheckboxGroup(el: Element): { container: Element; members: Element[
   const rootNode = el.getRootNode() as Document | ShadowRoot;
   if (el instanceof HTMLInputElement && el.type === 'checkbox' && el.name && 'querySelectorAll' in rootNode) {
     const groupScope: Node = el.form ?? rootNode;
-    const qBoundary = (x: Element) => x.closest('fieldset, [role="group"], .q, .field, [data-question], [data-part]');
+    const Q_BOX = 'fieldset, [role="group"], .q, .field, [data-question], [data-part]';
+    /** A wrapper around one choice of a list holds nothing but that choice's own label: it is not a question. */
+    const wrapsOneChoice = (b: Element, x: Element) =>
+      b.querySelectorAll('input, select, textarea').length === 1 &&
+      norm(b.textContent) === norm((x.closest('label') ?? (x as HTMLInputElement).labels?.[0])?.textContent);
+    const qBoundary = (x: Element) => {
+      let b = x.closest(Q_BOX);
+      while (b && wrapsOneChoice(b, x)) b = b.parentElement?.closest(Q_BOX) ?? null;
+      return b;
+    };
     const splitByHeading = (a: Element, b: Element, scope: Node): boolean => {
       const up = (x: Element) => {
         const r: Element[] = [];
@@ -162,8 +171,11 @@ function findCheckboxGroup(el: Element): { container: Element; members: Element[
         isCheckedBox(c)
     );
     if (sameName.length >= 2) {
-      const container =
-        el.closest('fieldset, [role="group"], .q, .field') ?? el.parentElement ?? el;
+      let container = el.closest('fieldset, [role="group"], .q, .field') ?? el.parentElement ?? el;
+      // Each choice in a box of its own: the question is around all of them.
+      if (container.matches('.q, .field') && wrapsOneChoice(container, el)) {
+        while (container.parentElement && !sameName.every((m) => container.contains(m))) container = container.parentElement;
+      }
       return { container, members: sameName };
     }
   }
@@ -286,10 +298,31 @@ function titleAbove(ownEls: Element[]): string {
   return '';
 }
 
+/** The visible words in a box before its first choice; nothing when the box starts with the choice or the words run long. */
+function textBefore(box: Element, first: Element): string {
+  const start = first.closest('label') ?? first;
+  if (!box.contains(start)) return '';
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let out = '';
+  for (let n = walker.nextNode(); n && n.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING; n = walker.nextNode()) {
+    const p = n.parentElement;
+    if (p && !p.closest('script, style, button, option') && isBoxVisible(p)) out += ` ${n.textContent}`;
+  }
+  const words = norm(out);
+  return words.length <= 300 ? words : '';
+}
+
 const REQ_CLASS_RE = /(?:^|[\s_-])(?:is-)?required(?:$|[\s_-])/i;
 const NOT_REQ_CLASS_RE = /(?:^|[\s_-])(?:not|non|un)[\s_-]?required|(?:^|[\s_-])required[\s_-]?(?:note|msg|message|error|hint|text|icon|mark|star)(?:$|[\s_-])/i;
 const REQ_WORD_RE = /\brequired\b/i;
 const NOT_REQ_WORD_RE = /\b(?:not|never|no longer)\s+required\b/i;
+/** A hint that says this box is required, not "Only required if you are a student" or "No degree required". */
+const saysRequired = (hint: string): boolean =>
+  hint.split(/[.;!\n]|\s[-–—]\s/).some(
+    (s) =>
+      /^\W*(?:(?:this|the) )?(?:(?:is )?(?:an? )?required(?: (?:field|question|answer))?|(?:field|question|answer|this) is (?:an? )?required\b.*|[\w ]{1,40} is required)\W*$/i.test(s) &&
+      !/\b(?:not|no|only|if|when|unless|never)\b/i.test(s)
+  ) || /\(\s*required\s*\)/i.test(hint);
 
 function hasRequiredClass(node: Element): boolean {
   const cls = typeof node.className === 'string' ? node.className : '';
@@ -324,8 +357,7 @@ function markedRequired(el: Element, humanLabels: string[] = [], prompt = ''): b
   }
   const desc = el.getAttribute('aria-describedby');
   if (desc && 'getElementById' in root) {
-    const text = desc.split(/\s+/).map((id) => root.getElementById(id)?.textContent ?? '').join(' ');
-    if (REQ_WORD_RE.test(text) && !NOT_REQ_WORD_RE.test(text)) return true;
+    if (desc.split(/\s+/).some((id) => saysRequired(root.getElementById(id)?.textContent ?? ''))) return true;
   }
   return /\(\s*required\s*\)/i.test([...humanLabels, prompt].join(' '));
 }
@@ -1469,6 +1501,11 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       const above = titleAbove(yesNoButtons(el) ? [anchor] : groupEls?.length ? groupEls : [labelAnchor]);
       const head = HINT_ONLY_RE.test(above) ? headingBefore(groupEls?.[0] ?? labelAnchor) : '';
       if (head || above) human = [head || above];
+    }
+    // Choices with the question in a plain paragraph above them, inside the same box.
+    if (!human.length && isCheckboxGroup) {
+      const above = textBefore(anchor, groupEls![0]!);
+      if (above) human = [above];
     }
     if (!human.length) {
       const heading = singleQuestionHeading(labelAnchor, [el, anchor, labelAnchor, ...(groupEls ?? []), ...(phoneCountryEl ? [phoneCountryEl] : [])]);

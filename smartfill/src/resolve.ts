@@ -29,15 +29,18 @@ const SHORT_MONTHS: Record<string, number> = {
 
 const DEGREE_GROUPS: RegExp[] = [
   /\b(associate|a\.?s\.?|a\.?a\.?)\b/i,
-  /\b(bachelor(?:'s)?|b\.?s\.?|b\.?a\.?|b\.?eng\.?|undergraduate)\b/i,
+  /\b(bachelor(?:'s)?|b\.?s\.?|b\.?a\.?|b\.?eng\.?|b\.\s?e\.?|undergraduate)\b/i,
   /\b(master(?:'s)?|m\.?s\.?|m\.?a\.?|m\.?eng\.?|mba)\b/i,
   /\b(doctor(?:ate)?|ph\.?d\.?|d\.?phil\.?)\b/i,
 ];
 
+/** "BE" is a degree, "to be completed" is not: only the capitals count. */
+const degreeText = (s: string): string => s.replace(/\bBE\b/g, 'B.E.').replace(/’/g, "'");
+
 const DEGREE_SUBGROUPS: RegExp[] = [
   /\b(b\.?s\.?(?:c\.?)?|bachelor of science)\b/i,
   /\b(b\.?a\.?|bachelor of arts)\b/i,
-  /\b(b\.?eng\.?|b\.?e\.?|bachelor of engineering)\b/i,
+  /\b(b\.?eng\.?|b\.\s?e\.?|bachelor of engineering)\b/i,
   /\b(m\.?s\.?(?:c\.?)?|master of science)\b/i,
   /\b(m\.?a\.?|master of arts)\b/i,
   /\b(m\.?eng\.?|master of engineering)\b/i,
@@ -268,12 +271,16 @@ function adaptRuleValue(
     const low = value.trim().toLowerCase();
     const direct = field.options.some((o) => o.trim().toLowerCase() === low);
     if (!direct) {
-      const sub = DEGREE_SUBGROUPS.find((re) => re.test(value));
+      const sub = DEGREE_SUBGROUPS.find((re) => re.test(degreeText(value)));
       if (sub) {
-        const subHits = field.options.filter((o) => sub.test(o));
+        const subHits = field.options.filter((o) => sub.test(degreeText(o)));
         if (subHits.length === 1) value = subHits[0]!;
         else {
-          const grp = DEGREE_GROUPS.find((re) => re.test(value));
+          const grp = DEGREE_GROUPS.find((re) => re.test(degreeText(value)));
+          // The one choice of this level that does not name another degree: "Bachelor's Degree (or equivalent)", "Undergraduate".
+          const level = grp && !subHits.length
+            ? field.options.filter((o) => grp.test(degreeText(o)) && !DEGREE_SUBGROUPS.some((re) => re.test(degreeText(o))))
+            : [];
           const generic = grp
             ? field.options.filter(
                 (o) =>
@@ -281,11 +288,14 @@ function adaptRuleValue(
                   grp.test(o.replace(/’/g, "'"))
               )
             : [];
-          if (generic.length === 1) value = generic[0]!;
+          if (level.length === 1) value = level[0]!;
+          else if (generic.length === 1) value = generic[0]!;
+          // Never look for the bare letters among the choices: "BE" is in "to be completed".
+          else if (/^b\.?\s?e\.?$/i.test(value.trim())) value = 'Bachelor of Engineering';
         }
       } else {
-        const grp = DEGREE_GROUPS.find((re) => re.test(value));
-        const grpHits = grp ? field.options.filter((o) => grp.test(o)) : [];
+        const grp = DEGREE_GROUPS.find((re) => re.test(degreeText(value)));
+        const grpHits = grp ? field.options.filter((o) => grp.test(degreeText(o))) : [];
         if (grpHits.length === 1) value = grpHits[0]!;
       }
     }
@@ -346,8 +356,10 @@ const IF_OTHER_RE =
 const NEGATION_RE =
   /\b(?:not(?!\s+(?:applicable|only)\b)|never|no longer|don['’]?t|do not|doesn['’]?t|does not|didn['’]?t|did not|aren['’]?t|are not|isn['’]?t|is not|won['’]?t|will not|can['’]?t|cannot|unable to|neither)\b/i;
 
+/** Only the question itself counts, not a remark after it ("This role does not offer sponsorship.") or a condition ("if you are not local"). */
 function hasNegation(text: string): boolean {
-  const cleaned = text.replace(/\b(?:if|whether or)\s+not\b/gi, '');
+  const asked = text.match(/[^.?!]*\?/g)?.join(' ') ?? text;
+  const cleaned = asked.replace(/\b(?:whether or not|(?:even )?if\b[^,?]*|unless\b[^,?]*)/gi, '');
   return NEGATION_RE.test(cleaned);
 }
 
