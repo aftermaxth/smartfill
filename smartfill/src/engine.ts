@@ -187,12 +187,66 @@ export async function applyTab(
     return { ...mergeResults(scan, await applyFrames(scan, config, memory, plain, false)), moved: new Map() };
   }
 
+  const checkReloadedFrames = async (
+    currentScan: TabScanResult,
+    results: Map<number, FrameApplyResult | null>
+  ): Promise<{ outcomes: FillOutcome[]; scan: TabScanResult; moved: Map<string, string> } | null> => {
+    if (opts.dryRun) return null;
+    // Only watch child frames (fid !== 0): a top-frame reload/navigation may be the user moving on.
+    const filled = [...results.entries()].filter(
+      ([fid, r]) => fid !== 0 && r && !r.stale && r.outcomes.some((o) => o.status === 'verified')
+    );
+    if (!filled.length) return null;
+    await new Promise((r) => setTimeout(r, 150));
+    const oldMeta = new Map(filled.map(([fid, r]) => [fid, { pageId: r!.snapshot?.pageId, url: r!.snapshot?.url }]));
+    const checks = await Promise.all(
+      filled.map(async ([fid, r]) => {
+        const ping = await sendToFrame<{ pageId: string; url: string }>(currentScan.tabId, fid, { type: 'smartfill-ping' }, 600);
+        if (!ping) return [fid, true] as const; // mid-reload; verify URL after fresh scan
+        return [fid, ping.pageId !== r!.snapshot?.pageId && ping.url === r!.snapshot?.url] as const;
+      })
+    );
+    const maybeReloaded = new Set(checks.filter(([, changed]) => changed).map(([fid]) => fid));
+    if (!maybeReloaded.size) return null;
+    await new Promise((r) => setTimeout(r, 250));
+    const freshAfter = await scanTab(currentScan.tabId);
+    const reloaded = new Set<number>();
+    for (const f of freshAfter.frames) {
+      if (f.frameId === 0) continue;
+      const prev = oldMeta.get(f.frameId);
+      if (maybeReloaded.has(f.frameId) && prev && f.url === prev.url && f.pageId !== prev.pageId) {
+        reloaded.add(f.frameId);
+      }
+    }
+    if (!reloaded.size) return null;
+    const toFresh = remapFieldIds(currentScan.fields, freshAfter.fields);
+    const ov: Record<string, string> = {};
+    for (const [id, v] of Object.entries(opts.overrides ?? {})) {
+      const to = toFresh.get(id);
+      if (to !== undefined) ov[to] = v;
+    }
+    const ex = (opts.extraItems ?? []).flatMap((x) => {
+      const to = toFresh.get(x.fieldId);
+      return to === undefined ? [] : [{ ...x, fieldId: to }];
+    });
+    const rep = new Set([...(opts.replaceIds ?? [])].flatMap((id) => toFresh.get(id) ?? []));
+    const redoAfter = await applyFrames(freshAfter, config, memory, { ...opts, overrides: ov, extraItems: ex, replaceIds: rep }, false, reloaded);
+    for (const fid of reloaded) results.delete(fid);
+    for (const [fid, r] of redoAfter) results.set(fid, r);
+    return { ...mergeResults(freshAfter, results), moved: movedIds(base, results, toFresh, reloaded) };
+  };
+
   const first = await applyFrames(base, config, memory, opts, true);
   const staleIds = [...first.entries()].filter(([, r]) => !r || r.stale).map(([fid]) => fid);
-  if (!staleIds.length) return { ...mergeResults(base, first), moved: movedIds(base, first) };
+  if (!staleIds.length) {
+    return (await checkReloadedFrames(base, first)) ?? { ...mergeResults(base, first), moved: movedIds(base, first) };
+  }
 
-  // Some frames changed since the cached scan: scan again and fill only those frames.
+  // Some frames changed since the cached scan: scan again and fill those frames plus any replaced frames with new frameIds.
   const fresh = await scanTab(base.tabId);
+  const baseFids = new Set(base.frames.map((f) => f.frameId));
+  const retryIds = new Set(staleIds);
+  for (const f of fresh.frames) if (!baseFids.has(f.frameId)) retryIds.add(f.frameId);
   // Questions that appeared or went away renumber the fields after them: move each answer to
   // the id its question has now, and drop answers whose question can no longer be found.
   const moved = remapFieldIds(base.fields, fresh.fields);
@@ -206,10 +260,10 @@ export async function applyTab(
     return to === undefined ? [] : [{ ...x, fieldId: to }];
   });
   const replaceIds = new Set([...(opts.replaceIds ?? [])].flatMap((id) => moved.get(id) ?? []));
-  const redo = await applyFrames(fresh, config, memory, { ...opts, overrides, extraItems, replaceIds }, false, new Set(staleIds));
-  for (const fid of staleIds) first.delete(fid);
+  const redo = await applyFrames(fresh, config, memory, { ...opts, overrides, extraItems, replaceIds }, false, retryIds);
+  for (const fid of retryIds) first.delete(fid);
   for (const [fid, r] of redo) first.set(fid, r);
-  return { ...mergeResults(fresh, first), moved: movedIds(base, first, moved, new Set(staleIds)) };
+  return (await checkReloadedFrames(fresh, first)) ?? { ...mergeResults(fresh, first), moved: movedIds(base, first, moved, retryIds) };
 }
 
 /**

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Job Application — Framed Form Reload</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 20px; max-width: 720px; }
+    iframe { width: 100%; height: 220px; border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 8px; }
+    label { display: block; font-weight: 600; margin-bottom: 4px; }
+    input { padding: 6px 8px; width: 260px; }
+  </style>
+</head>
+<body>
+  <h1>Embedded Application Portal</h1>
+  <div>
+    <label for="parent-fn">First name</label>
+    <input id="parent-fn" name="firstName" type="text">
+  </div>
+  <h2 style="font-size:15px;margin-top:16px">Same-Origin Application Frame</h2>
+  <iframe id="same-f" src="/hunt-frame-reload-child.html?kind=same"></iframe>
+  <h2 style="font-size:15px;margin-top:16px">Cross-Origin Application Frame</h2>
+  <iframe id="cross-f" src="__ORIGIN_B__/hunt-frame-reload-child.html?kind=cross"></iframe>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const mode = params.get('mode') || 'reload';
+    const sameFrame = document.getElementById('same-f');
+    const crossFrame = document.getElementById('cross-f');
+    if (mode === 'midfill') {
+      sameFrame.src = '/hunt-frame-reload-child.html?kind=same&midfill=1';
+      crossFrame.src = '__ORIGIN_B__/hunt-frame-reload-child.html?kind=cross&midfill=1';
+    }
+    window.__reloadSameFrame = () => {
+      sameFrame.src = '/hunt-frame-reload-child.html?kind=same&rev=2';
+    };
+    window.__reloadCrossFrame = () => {
+      crossFrame.src = '__ORIGIN_B__/hunt-frame-reload-child.html?kind=cross&rev=2';
+    };
+    window.__swapSameToCross = () => {
+      sameFrame.src = '__ORIGIN_B__/hunt-frame-reload-child.html?kind=same&rev=2';
+    };
+    window.__replaceSameIframe = () => {
+      const next = document.createElement('iframe');
+      next.id = 'same-f';
+      next.src = '/hunt-frame-reload-child.html?kind=same&rev=2';
+      sameFrame.replaceWith(next);
+    };
+  </script>
+</body>
+</html>

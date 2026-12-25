@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Framed Application Form</title>
+  <style>
+    body { font: 13px/1.4 system-ui, sans-serif; margin: 12px; }
+    .field { margin: 8px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 2px; }
+    input { padding: 5px 8px; width: 240px; }
+  </style>
+</head>
+<body>
+  <form id="child-form">
+    <div id="mount"></div>
+  </form>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const kind = params.get('kind') || 'same';
+    const rev = params.get('rev') || '1';
+    const midfill = params.get('midfill') === '1';
+    const mount = document.getElementById('mount');
+
+    if (kind === 'same') {
+      mount.innerHTML =
+        `<div style="font-size:11px;color:#64748b">Same-origin frame rev ${rev}</div>` +
+        (rev === '2' ? `<div class="field"><label for="child-note">Optional note</label><input id="child-note" type="text"></div>` : '') +
+        `<div class="field"><label for="child-ln">Last name</label><input id="child-ln" name="lastName" type="text"></div>` +
+        `<div class="field"><label for="child-email">Email</label><input id="child-email" name="email" type="email"></div>`;
+    } else {
+      mount.innerHTML =
+        `<div style="font-size:11px;color:#64748b">Cross-origin frame rev ${rev}</div>` +
+        `<div class="field"><label for="cross-phone">Phone</label><input id="cross-phone" name="phone" type="tel"></div>` +
+        `<div class="field"><label for="cross-school">School or university</label><input id="cross-school" name="school" type="text"></div>`;
+    }
+
+    if (midfill && !sessionStorage.getItem(`sf-reloaded-${kind}`)) {
+      const first = mount.querySelector('input');
+      first?.addEventListener('change', () => {
+        sessionStorage.setItem(`sf-reloaded-${kind}`, '1');
+        location.reload();
+      }, { once: true });
+    }
+    document.getElementById('child-form').addEventListener('submit', (e) => e.preventDefault());
+  </script>
+</body>
+</html>

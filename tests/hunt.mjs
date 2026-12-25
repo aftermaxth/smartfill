@@ -336,7 +336,7 @@ const CHECKS = [
         await page.bringToFront();
         await setPanelConfig({ vars: {}, rules: [], profile });
         await panel.locator('#scan').click();
-        await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 5);
+        await panel.waitForFunction(() => document.querySelectorAll('.field-card').length >= 5 && !document.querySelector('#go')?.hidden);
         await panel.locator('#go').click();
         await panel.waitForFunction(() => !/^Filling/.test(document.querySelector('#out')?.textContent || ''), null, { timeout: 10000 });
         await page.waitForTimeout(150);
@@ -509,6 +509,58 @@ const CHECKS = [
       assert.equal(await page.locator('#chat-email').inputValue(), '');
       assert.equal(await page.locator('#school').inputValue(), 'Stevens Institute of Technology');
       assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+    },
+  },
+  {
+    id: '12',
+    title: 'Iframe replaced between scan/go and mid-fill reload inside same/cross frames',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await setPanelConfig({
+        vars: {},
+        rules: [],
+        profile: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com', phone: '555-123-4567', school: 'Stevens Institute of Technology' },
+      });
+      await page.goto(`${originA}/hunt-frame-reload.html`, { waitUntil: 'load' });
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 5);
+      await page.evaluate(() => window.__replaceSameIframe());
+      await page.waitForTimeout(400);
+      await panel.locator('#go').click();
+      await page.waitForFunction(
+        () => {
+          const same = [...document.querySelectorAll('iframe')].find((f) => f.src.includes('kind=same'));
+          return Boolean(same?.contentDocument?.getElementById('child-email')?.value === 'ada@example.com');
+        },
+        null,
+        { timeout: 10000 }
+      );
+      const sameAfterReplace = await page.frames().find((f) => f.url().includes('kind=same')).evaluate(() => ({
+        ln: document.getElementById('child-ln')?.value,
+        email: document.getElementById('child-email')?.value,
+      }));
+      assert.equal(await page.locator('#parent-fn').inputValue(), 'Ada');
+      assert.deepEqual(sameAfterReplace, { ln: 'Lovelace', email: 'ada@example.com' });
+      const crossAfterReplace = await page.frames().find((f) => f.url().includes('kind=cross')).evaluate(() => ({
+        phone: document.getElementById('cross-phone')?.value,
+        school: document.getElementById('cross-school')?.value,
+      }));
+      assert.deepEqual(crossAfterReplace, { phone: '555-123-4567', school: 'Stevens Institute of Technology' });
+
+      await page.goto(`${originA}/hunt-frame-reload.html?mode=midfill`, { waitUntil: 'load' });
+      await page.bringToFront();
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 5);
+      await panel.locator('#go').click();
+      await page.waitForTimeout(1500);
+      assert.deepEqual(await page.frames().find((f) => f.url().includes('kind=same')).evaluate(() => ({
+        ln: document.getElementById('child-ln')?.value,
+        email: document.getElementById('child-email')?.value,
+      })), { ln: 'Lovelace', email: 'ada@example.com' });
+      assert.deepEqual(await page.frames().find((f) => f.url().includes('kind=cross')).evaluate(() => ({
+        phone: document.getElementById('cross-phone')?.value,
+        school: document.getElementById('cross-school')?.value,
+      })), { phone: '555-123-4567', school: 'Stevens Institute of Technology' });
     },
   },
 ];
