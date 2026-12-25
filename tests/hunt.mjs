@@ -99,6 +99,30 @@ const CHECKS = [
     },
   },
   {
+    id: '2',
+    title: 'Required marks via class, aria-describedby, CSS ::after, and (required) hints',
+    async run({ page, panel, originA, setPanelConfig }) {
+      await page.goto(`${originA}/hunt-required-marks.html`, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+      await setPanelConfig({ vars: {}, rules: [] });
+      await panel.locator('#scan').click();
+      await panel.waitForFunction(() => document.querySelectorAll('.field-card').length === 10, null, { timeout: 8000 });
+      const reqs = await panel.evaluate(() =>
+        Object.fromEntries([...document.querySelectorAll('.field-card')].map((c) => [
+          c.querySelector('.field-label')?.textContent?.trim(),
+          Boolean(c.querySelector('.req')),
+        ]))
+      );
+      for (const lbl of ['Preferred name', 'Current title', 'Portfolio URL', 'LinkedIn profile', 'GitHub username', 'Favorite technical project', 'City']) {
+        assert.equal(reqs[lbl], true, `expected required for "${lbl}", got ${JSON.stringify(reqs)}`);
+      }
+      const availKey = Object.keys(reqs).find((k) => k.startsWith('Expected availability'));
+      assert.ok(availKey && reqs[availKey] === true, `expected required for Expected availability, got ${JSON.stringify(reqs)}`);
+      assert.equal(reqs['Middle name'], false, 'Middle name is "Not required."');
+      assert.equal(reqs['Personal blog'], false, 'Personal blog is "(optional)"');
+    },
+  },
+  {
     id: '7',
     title: 'Dates (masked MM/DD/YYYY, MM/YYYY, type=month, 3-select MDY, readonly calendar popup)',
     async run({ page, panel, originA, setPanelConfig }) {

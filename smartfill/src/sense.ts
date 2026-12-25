@@ -286,10 +286,48 @@ function titleAbove(ownEls: Element[]): string {
   return '';
 }
 
-/** Ashby marks a required question only by a class of its title. */
-function markedRequired(el: Element): boolean {
+const REQ_CLASS_RE = /(?:^|[\s_-])(?:is-)?required(?:$|[\s_-])/i;
+const NOT_REQ_CLASS_RE = /(?:^|[\s_-])(?:not|non|un)[\s_-]?required|(?:^|[\s_-])required[\s_-]?(?:note|msg|message|error|hint|text|icon|mark|star)(?:$|[\s_-])/i;
+const REQ_WORD_RE = /\brequired\b/i;
+const NOT_REQ_WORD_RE = /\b(?:not|never|no longer)\s+required\b/i;
+
+function hasRequiredClass(node: Element): boolean {
+  const cls = typeof node.className === 'string' ? node.className : '';
+  return REQ_CLASS_RE.test(cls) && !NOT_REQ_CLASS_RE.test(cls);
+}
+
+/** Required marks shown via Ashby title class, generic required classes, CSS pseudo-elements, aria-describedby, or "(required)" hints. */
+function markedRequired(el: Element, humanLabels: string[] = [], prompt = ''): boolean {
   const box = el.closest('.ashby-application-form-field-entry, fieldset');
-  return Boolean(box?.querySelector('.ashby-application-form-question-title[class*="_required_"]'));
+  if (box?.querySelector('.ashby-application-form-question-title[class*="_required_"]')) return true;
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const labels: Element[] = [];
+  if (el.id && 'querySelector' in root) {
+    const l = root.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    if (l) labels.push(l);
+  }
+  const wrap = el.closest('label');
+  if (wrap) labels.push(wrap);
+  const singleBox = el.closest('.field, .q, [data-question], [data-part], fieldset, [role="group"]');
+  const ownBox = singleBox && countControls(singleBox, QUESTION_CONTROL_SEL) <= 1 ? singleBox : null;
+  if ([el, ...labels, ...(ownBox ? [ownBox] : [])].some(hasRequiredClass)) return true;
+  for (const lbl of labels) {
+    for (const n of [lbl, ...lbl.querySelectorAll('*')].slice(0, 6)) {
+      for (const pseudo of ['::before', '::after']) {
+        const c = getComputedStyle(n, pseudo).content;
+        if (c && c !== 'none' && c !== 'normal') {
+          const t = c.replace(/^["']|["']$/g, '');
+          if (/[*✱]/.test(t) || (REQ_WORD_RE.test(t) && !NOT_REQ_WORD_RE.test(t))) return true;
+        }
+      }
+    }
+  }
+  const desc = el.getAttribute('aria-describedby');
+  if (desc && 'getElementById' in root) {
+    const text = desc.split(/\s+/).map((id) => root.getElementById(id)?.textContent ?? '').join(' ');
+    if (REQ_WORD_RE.test(text) && !NOT_REQ_WORD_RE.test(text)) return true;
+  }
+  return /\(\s*required\s*\)/i.test([...humanLabels, prompt].join(' '));
 }
 
 /** The nearest heading before a field, for a question that only says "Select one" under it. */
@@ -1375,7 +1413,7 @@ function sensePageInner(scopeRoot?: Element): SenseResult {
       (el as HTMLInputElement).required ||
       el.getAttribute('aria-required') === 'true' ||
       anchor.getAttribute('aria-required') === 'true' ||
-      markedRequired(el) ||
+      markedRequired(el, human, prompt) ||
       Boolean(groupEls?.some((g) => (g as HTMLInputElement).required || g.getAttribute('aria-required') === 'true'));
 
     const cappedOptions = options && options.length > MAX_OPTIONS ? options.slice(0, MAX_OPTIONS) : options;

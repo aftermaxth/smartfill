@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Required Marks - Acme Careers</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 720px; margin: 24px auto; color: #1f2937; }
+    .field { margin: 16px 0; display: flex; flex-direction: column; gap: 4px; }
+    label { font-weight: 600; }
+    input[type="text"], input[type="url"], textarea { padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 4px; max-width: 420px; }
+    .hint { font-size: 12px; color: #4b5563; }
+    /* Variant 1: required mark shown only by a class */
+    .label-required { color: #111827; }
+    .label-required::before { content: ""; }
+    .field.is-required > label { border-left: 3px solid #dc2626; padding-left: 6px; }
+    /* Variant 3: required mark shown only by CSS ::after */
+    .css-star::after { content: " *"; color: #dc2626; }
+    .css-word::after { content: " (required)"; color: #dc2626; font-weight: 400; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Supplemental Questions</h1>
+  <form id="f" onsubmit="window.__submitted = (window.__submitted || 0) + 1; return false;">
+    <!-- Variant 1a: generic .required class on the label (no Ashby class, no required attr, no *) -->
+    <div class="field">
+      <label class="label-required required" for="req-class-label">Preferred name</label>
+      <input id="req-class-label" type="text">
+    </div>
+
+    <!-- Variant 1b: .is-required class on the field wrapper -->
+    <div class="field is-required">
+      <label for="req-class-wrap">Current title</label>
+      <input id="req-class-wrap" type="text">
+    </div>
+
+    <!-- Variant 2: required mark shown only by aria-describedby -->
+    <div class="field">
+      <label for="req-describedby">Portfolio URL</label>
+      <input id="req-describedby" type="url" aria-describedby="portfolio-desc">
+      <span id="portfolio-desc" class="hint">This field is required for engineering applicants.</span>
+    </div>
+
+    <!-- Variant 3a: required mark shown only by CSS ::after asterisk -->
+    <div class="field">
+      <label class="css-star" for="req-after-star">LinkedIn profile</label>
+      <input id="req-after-star" type="url">
+    </div>
+
+    <!-- Variant 3b: required mark shown only by CSS ::after "(required)" -->
+    <div class="field">
+      <label class="css-word" for="req-after-word">GitHub username</label>
+      <input id="req-after-word" type="text">
+    </div>
+
+    <!-- Variant 4a: "(required)" in a sibling hint element -->
+    <div class="field">
+      <label for="req-hint-sibling">Favorite technical project</label>
+      <div class="hint">(required)</div>
+      <textarea id="req-hint-sibling" rows="2"></textarea>
+    </div>
+
+    <!-- Variant 4b: "(required)" in a hint span inside the label -->
+    <div class="field">
+      <label for="req-hint-inline">Expected availability <span class="hint">(required)</span></label>
+      <input id="req-hint-inline" type="text">
+    </div>
+
+    <!-- Negative controls: must NOT be marked required -->
+    <div class="field">
+      <label for="opt-not-req">Middle name</label>
+      <input id="opt-not-req" type="text" aria-describedby="opt-not-req-desc">
+      <span id="opt-not-req-desc" class="hint">Not required.</span>
+    </div>
+
+    <div class="field">
+      <label for="opt-plain">Personal blog</label>
+      <div class="hint">(optional)</div>
+      <input id="opt-plain" type="url">
+    </div>
+
+    <!-- Positive control: native required attribute -->
+    <div class="field">
+      <label for="ctrl-native">City</label>
+      <input id="ctrl-native" type="text" required>
+    </div>
+
+    <button type="submit">Submit application</button>
+  </form>
+  <script>window.__submitted = 0;</script>
+</body>
+</html>
