@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The practice application of SmartFill's setup (step 11). One file, no network: the rule below lets this page load
+     and send nothing at all, whatever is typed into it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Practice application: Mechanical Engineering Intern at Ferrowind Motors</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f3f4f6; }
+  .made-up { margin: 0; padding: 10px 20px; background: #fff3c4; border-bottom: 1px solid #8a6d00; text-align: center; }
+  main { max-width: 680px; margin: 24px auto; padding: 28px 32px 36px; background: #fff; border: 1px solid #d4d8df; }
+  h1 { margin: 0; font-size: 26px; line-height: 1.25; }
+  h2 { margin: 30px 0 4px; font-size: 19px; }
+  .company { margin: 4px 0 18px; color: #4a5566; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .q { margin: 14px 0 0; min-width: 0; }
+  label { display: block; margin-bottom: 4px; font-weight: 600; }
+  input, select, textarea { width: 100%; padding: 9px 11px; font: inherit; color: inherit; background: #fff; border: 1px solid #8b94a3; border-radius: 4px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid #1a56c4; outline-offset: 1px; }
+  textarea { min-height: 130px; resize: vertical; }
+  button { margin-top: 24px; padding: 11px 22px; font: inherit; font-weight: 600; color: #fff; background: #1a4fae; border: 0; border-radius: 4px; cursor: pointer; }
+  #sent { margin: 18px 0 0; padding: 12px 14px; font-weight: 600; background: #fff3c4; border: 1px solid #8a6d00; }
+  #sent:empty { display: none; }
+  @media (max-width: 560px) { main { margin: 0; padding: 20px 16px 28px; border-width: 0; } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<p class="made-up"><b>This is practice.</b> Ferrowind Motors is made up. Nothing you type here is sent or saved.</p>
+<main>
+  <h1>Mechanical Engineering Intern, Summer</h1>
+  <p class="company">Ferrowind Motors, Tulsa, OK</p>
+  <p>You will help the test team build fixtures for small wind turbines, measure how they shake, and write down what broke.</p>
+  <form id="app" novalidate>
+    <h2>About you</h2>
+    <div class="two">
+      <p class="q"><label for="first">First name</label><input id="first" name="first" autocomplete="off" required></p>
+      <p class="q"><label for="last">Last name</label><input id="last" name="last" autocomplete="off" required></p>
+      <p class="q"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="off" required></p>
+      <p class="q"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="off"></p>
+      <p class="q"><label for="city">City</label><input id="city" name="city" autocomplete="off"></p>
+      <p class="q"><label for="linkedin">LinkedIn</label><input id="linkedin" name="linkedin" autocomplete="off"></p>
+    </div>
+    <p class="q"><label for="resume">Resume</label><input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx"></p>
+    <h2>School</h2>
+    <div class="two">
+      <p class="q"><label for="school">School</label><input id="school" name="school" autocomplete="off"></p>
+      <p class="q"><label for="degree">Degree</label><input id="degree" name="degree" autocomplete="off"></p>
+      <p class="q"><label for="major">Major</label><input id="major" name="major" autocomplete="off"></p>
+      <p class="q"><label for="grad">Graduation date</label><input id="grad" name="grad" autocomplete="off"></p>
+    </div>
+    <p class="q"><label for="year">What year are you in?</label>
+      <select id="year" name="year"><option value="">Select...</option><option>1st year</option><option>2nd year</option><option>3rd year</option><option>4th year</option><option>5th year or more</option></select></p>
+    <h2>Working in the US</h2>
+    <p class="q"><label for="work">Are you legally authorized to work in the United States?</label>
+      <select id="work" name="work"><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
+    <p class="q"><label for="visa">Will you now or in the future require visa sponsorship?</label>
+      <select id="visa" name="visa"><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
+    <h2>One question from the team</h2>
+    <p class="q"><label for="why">Why do you want to work here?</label><textarea id="why" name="why" maxlength="1200" required></textarea></p>
+    <button type="submit">Submit application</button>
+    <p id="sent" role="status"></p>
+  </form>
+</main>
+<script>
+  document.getElementById('app').addEventListener('submit', (e) => {
+    e.preventDefault();
+    document.getElementById('sent').textContent = 'This was practice. Nothing was sent.';
+  });
+</script>
+</body>
+</html>
