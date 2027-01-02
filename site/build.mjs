@@ -7,6 +7,9 @@
  *   site/try.html        the practice application (tests/fixtures/job-application.html with a banner)
  *   site/privacy.html    PRIVACY.md as a page
  *
+ * NOT since version 4: privacy.html and the screenshots of index.html are made in the private repository of version 4 and
+ * copied here. This script would put those of 3.4 back.
+ *
  * site/index.html and site/agent.html (the chat link guide) are written by hand.
  */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

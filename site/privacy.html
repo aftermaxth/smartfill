@@ -20,6 +20,7 @@ h2{font-size:24px;margin:32px 0 8px}
 h3{font-size:19px;margin:24px 0 6px}
 ul{padding-left:22px}li{margin:4px 0}
 code{font-size:15px;background:#eee;padding:0 4px}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #808080;padding:6px 10px;text-align:left;vertical-align:top}
 @media(max-width:900px){.win{margin:0}}
 </style>
 </head>
@@ -28,32 +29,36 @@ code{font-size:15px;background:#eee;padding:0 4px}
   <div class="tb"><img src="img/icon32.png" alt="">Privacy policy<a href="index.html">Back to SmartFill</a></div>
   <article>
 <h1>SmartFill privacy policy</h1>
-<p>Last updated: 17 December 2026</p>
-<p>SmartFill is a Chrome extension that helps you fill in job applications. It never submits a form for you. The SmartFill developers do not run a server and receive none of your data: no account, no analytics, no tracking, no advertising, and no sale or transfer of data. SmartFill loads no remote code.</p>
-<h2>What SmartFill keeps on your computer</h2>
-<p>Stored in Chrome's extension storage (<code>chrome.storage.local</code>) on this device only:</p>
-<ul><li><b>My info</b>: the details you type once (name, contact details, work, education, common answers).</li><li><b>Saved answers</b>: answers you typed or approved for specific questions, so they fill themselves next time.</li><li><b>Notes for AI</b> and <b>notes from your chat AI</b> that you approved.</li><li><b>Rules</b> you wrote in Advanced, and <b>site memory</b> (values remembered per website, stored with that website's address).</li><li><b>Your Gemini API key</b>, if you add one.</li></ul>
-<p>This storage is not encrypted by SmartFill (encryption with a passphrase is planned). Anyone who can use your Windows, macOS or Linux account can read it. Remove it at any time: clear My info, use "Forget" on saved answers, "Forget site memory" in Advanced, or remove the extension.</p>
-<p>The link to a chat AI uses a session token kept in <code>chrome.storage.session</code>, which Chrome deletes when the browser closes.</p>
-<h2>What leaves your computer, and when</h2>
-<p>Only in these three cases, each one started by you:</p>
-<h3>1. Google Gemini (optional)</h3>
-<p>Only if you add your own Gemini API key <b>and</b> allow AI drafts (SmartFill asks the first time). When you press the button to draft answers, SmartFill sends Google:</p>
-<ul><li>the text and choices of the questions on the current page that your info does not cover;</li><li>your notes for AI, your work and education info (desired salary only if you allow it), and the notes from your chat AI that you approved;</li><li>your API key, to authenticate the request.</li></ul>
-<p>It never sends your contact details, your saved answers, answers already on the page, the page's other text, or secret fields (passwords, card, bank and government ID numbers, one-time codes and CAPTCHAs). Google processes the request under its own terms and privacy policy for the Gemini API. Suggested answers are shown to you first; nothing is filled until you approve it.</p>
-<h3>2. A chat AI through the SmartFill link (optional)</h3>
-<p>Only if you install the separate SmartFill link program in a chat AI (for example Claude) <b>and</b> link it by typing the one-time code it shows you. While linked, and when the chat AI asks, SmartFill gives it:</p>
-<ul><li>the questions on the current page (text, type, choices, and whether each still needs an answer);</li><li>the page's visible text, usually the job posting, with your email address, phone number and the contact details from My info blanked out;</li><li>the number of secret fields (passwords, card, bank and ID numbers, codes), but not what they say.</li></ul>
-<p>It never gives the chat AI your saved info, the values already in the form, or anything about secret fields. Answers the chat AI suggests are shown to you first; nothing is filled until you approve it. The link runs only on your own computer (<code>127.0.0.1</code>); what the chat AI does with the information is covered by that AI provider's terms and privacy policy.</p>
-<h3>3. Copy for a chat AI (optional)</h3>
-<p>"Ask a chat AI" copies the open questions, your work and education info and the page's visible text (contact details blanked out) to your clipboard. Nothing is sent anywhere until you paste it yourself.</p>
-<h2>Permissions SmartFill asks for</h2>
-<ul><li><b>Read and change data on websites</b>: to find the questions on whichever site your application is on, notice when a multi-step form moves on so the panel stays current, fill the answers you ask for or approve, and check each one stuck. This all happens inside your browser.</li><li><b>Storage</b>: to keep your info on this device.</li><li><b>Scripting and web navigation</b>: to reach forms inside frames, and pages that were already open when you installed SmartFill.</li><li><b>Side panel</b>: to show SmartFill next to the application.</li></ul>
-<p>SmartFill's use of the data it handles complies with the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
-<h2>Changes to this policy</h2>
-<p>If a new version of SmartFill handles data differently, this page is updated before that version is released, and the date at the top changes.</p>
-<h2>Contact</h2>
-<p>Questions or requests: the contact email on SmartFill's Chrome Web Store page</p>
+<p>Effective: January 2, 2027. This page is about version 4. Version 3.4 has <a href="https://gist.github.com/aftermaxth/cdd357261140bb23650a2e0162f9f183">its own policy</a>.</p>
+<p>SmartFill is a Chrome extension that helps you fill in job applications. Charles Thorn makes it and is responsible for your data. It has no ads and no tracking, your data is never sold, and it never submits a form for you. It is for people in the US who are 18 or older.</p>
+<h2>What stays on your computer</h2>
+<p>SmartFill saves these in Chrome on your computer:</p>
+<ul><li>the facts you type, such as your name, contact details, school and work</li><li>answers you save, including answers to work-permit and survey questions (for example about gender, race, veteran status or disability)</li><li>up to 5 resumes with their text, and your notes</li><li>your list of applications, with the address, company, questions, answers and the text sent for written answers</li><li>your settings and a token that stands for your invite code</li></ul>
+<p>SmartFill doesn't encrypt this, so anyone who can use your computer account can read it. The questions, answers and sent text of an application are deleted when it is marked as submitted, or the next time you open SmartFill after 7 days without a change. The rest stays until you delete it.</p>
+<p>SmartFill looks for form questions on the pages you open, on any site, and notices which boxes you changed yourself. This happens in your browser. It doesn't keep a history of the pages you visit, only your list of applications.</p>
+<h2>What the job sites get</h2>
+<p>When SmartFill fills a form, that site gets your answers and resume as if you had typed them. Some sites save what is in a form before you press Submit.</p>
+<h2>What is sent if you turn on written answers</h2>
+<p>This is off until you agree and enter an invite code. SmartFill then sends our server the questions your facts don't answer, the job posting, your resume's text, your school and work history, and your notes. It also sends random numbers for the request and the application, and SmartFill's version. If you ask it to read your school and work from your resume, it sends the resume's text.</p>
+<p>Before sending, SmartFill takes out your name, email, phone number, address and links, and numbers that look like ID, card or bank account numbers. It can miss one that is written in an unusual way. It doesn't send your resume file, your desired salary, or your saved work-permit and survey answers. If you wrote such things in your resume or notes, they can be sent. You can read exactly what was sent under "Writing and privacy".</p>
+<h2>Who handles it</h2>
+<ul><li><b>Our server</b> runs at Cloudflare. It passes the text to OpenAI and the answers back to you. It saves neither. Like any website's host, Cloudflare receives your internet address.</li><li><b>OpenAI</b> writes the answers. It may keep the text and the answers for up to 30 days to check for abuse, or longer if the law requires it or to protect against harm. It doesn't use them to train its models.</li></ul>
+<p>Nobody else gets your data, unless the law requires it. We use it only to fill in applications, to keep the service safe and to keep its cost within limits.</p>
+<h2>What our server keeps</h2>
+<table><tr><th>What</th><th>How long</th></tr><tr><td>Time, cost and size of each request, without its text</td><td>14 days</td></tr><tr><td>A log line for each request, without its text</td><td>Up to 7 days</td></tr><tr><td>A scrambled form of your invite code and of each computer's token, a name for the code, and how many applications it was used for</td><td>30 days after the code's end date</td></tr><tr><td>A scrambled form of your internet address, only after a wrong invite code</td><td>About a day</td></tr><tr><td>Daily totals for everyone together</td><td>No end date</td></tr></table>
+<p>Cloudflare's safety copy of this record can hold deleted entries for up to 30 more days. We know which code we gave to whom, so we can see how much you used it. The server saves no questions, resumes or answers, so we can't look them up.</p>
+<h2>Your choices</h2>
+<ul><li>Turn written answers off at any time. SmartFill still fills in your facts.</li><li>"Delete my record on the server" removes this computer from the server. How much the code was used stays until the code is deleted.</li><li>"Delete everything on this computer" removes your facts, resumes, answers and list. Removing the extension does too.</li><li>To see, correct or delete what the server has about your code, write to us.</li></ul>
+<h2>Problem reports</h2>
+<p>"Copy a problem report" makes a short text with site names, counts and error codes, and no questions or answers. It goes nowhere unless you send it. If you send us anything else, such as a screenshot, we use it only to fix the problem and then delete it.</p>
+<h2>Other AI tools</h2>
+<p>"Ask a chat AI" copies the open questions, your school and work, the notes you approved from your chat AI, and the page's text, with your contact details taken out. Nothing is sent until you paste it somewhere. The chat AI link works only if you install its separate program and link it with a code. Then your chat AI gets, when it asks, the questions on the page and the page's text, with your contact details taken out. You approve its answers first, unless you turn that off. Then it is also told what was filled, without the values. Version 4 sends nothing to Google. Version 3 could draft answers with your own Google Gemini key: if you allowed it, Google got the questions, your notes, and your school and work history, under its own policy. Updating to version 4 deletes that key.</p>
+<h2>Security and tracking signals</h2>
+<p>What SmartFill sends to our server and to OpenAI is encrypted on the way. SmartFill doesn't track you across websites, so it does nothing different when your browser sends a "Do Not Track" signal. No other company collects data about you through SmartFill for its own use.</p>
+<h2>Chrome's rules</h2>
+<p>SmartFill's use of your data follows the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+<h2>Changes and contact</h2>
+<p>If SmartFill starts to handle data differently, we change this page and its date first, and SmartFill asks you again before it sends anything new. Questions: the contact email on SmartFill's store page.</p>
   </article>
 </div>
 </body>
