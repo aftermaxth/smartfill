@@ -789,7 +789,7 @@ footer{background:var(--grey);padding:40px 0;box-shadow:inset 0 1px #fff}
     } else if (phase === 'thinking') {
       hero = `<p>Asking AI about 2 questions. Your contact details and secret fields are not sent.</p><button class="btn" disabled>Drafting…</button>${NOTE}`;
     } else if (phase === 'review') {
-      hero = `<p><b>Check before filling.</b> Suggested by AI (Google Gemini). Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
+      hero = `<p><b>Check before filling.</b> Suggested by AI. Edit any answer, or clear it to skip. Nothing is on the page yet.</p>
         <div class="review">${ai.map(([t], i) => `<label for="rv-${i}">${esc(t)}</label>${i ? `<textarea id="rv-${i}" rows="4">${esc(drafts[i])}</textarea>` : `<input id="rv-${i}" value="${esc(drafts[i])}">`}`).join('')}</div>
         <button class="btn def" data-act="approve">Fill these 2 answers</button><button class="btn" data-act="discard">Discard</button>`;
     } else if (phase === 'aifill') {

@@ -401,7 +401,6 @@ footer{background:var(--grey);padding:32px 0;box-shadow:inset 0 1px #fff}
 My background: …</pre></div>
           <ul>
             <li><b>Paste a résumé summary, not your contact details.</b> SmartFill already has those, and the AI doesn't need them.</li>
-            <li><b>Ask it to save the context.</b> With <code>smartfill_set_context</code>, the chat can hand SmartFill a summary of your background (you approve it first) so SmartFill's own AI can use it on later pages.</li>
             <li><b>Expect to answer plain facts yourself.</b> Age checks, previous employers or start dates aren't things a chat should guess, and a good one won't.</li>
           </ul>
         </section>
@@ -514,7 +513,7 @@ My background: …</pre></div>
               <tr><td><code>smartfill_read_application</code></td><td>none</td><td>The questions on the open page (id, type, options, status) and the page's visible text. Secret fields are only counted. Call it first, and again after every page change.</td></tr>
               <tr><td><code>smartfill_fill_answers</code></td><td><code>answers</code>: 1–100 of <code>{id, answer}</code><br><code>remember</code>: boolean, default true</td><td>Proposes answers. The user approves them in the panel, then SmartFill fills and checks each. Waits up to a minute and reports filled, skipped, declined or waiting. Refuses secret fields and file uploads.</td></tr>
               <tr><td><code>smartfill_next_page</code></td><td>none</td><td>Presses the page's one Next or Continue button. Refuses on the last step, on final buttons, or when it's unclear which button moves on.</td></tr>
-              <tr><td><code>smartfill_set_context</code></td><td><code>text</code>: up to 20,000 characters</td><td>Proposes a background summary for later pages. Saved only if the user approves, then used by SmartFill's built-in AI (Google Gemini, if the user set it up). Replaces the previous summary.</td></tr>
+              <tr><td><code>smartfill_set_context</code></td><td><code>text</code>: up to 20,000 characters</td><td>Proposes a background summary for later pages. Saved only if the user approves, then copied along when they press "Ask a chat AI". Replaces the previous summary.</td></tr>
             </tbody>
           </table></div>
           <p><b>Answer formats.</b> Use the exact <code>id</code> from the last read (it looks like <code>0:sf_12</code>). An answer must fit its question: one of the listed options, <code>YYYY-MM-DD</code> for dates, <code>true</code> or <code>false</code> for a single checkbox, at most 5,000 characters.</p>
